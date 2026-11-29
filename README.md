@@ -82,7 +82,7 @@ docker compose --profile tex build tex
 
 ## Сначала проверь Qwen (Win LAN)
 
-Пока модель молчит — Liber «жду модель» крутится зря. Подставь IP/модель из `.env`.
+Пока модель молчит — Inspectra «жду модель» крутится зря. Подставь IP/модель из `.env`.
 
 **Важно:** в PowerShell `curl` = `Invoke-WebRequest` → ошибка про Headers / Content-Type. Пиши **`curl.exe`**.
 
@@ -92,7 +92,7 @@ curl.exe -s --max-time 30 http://192.168.4.101:8080/v1/chat/completions -H "Cont
 
 `--max-time 30` = лимит ожидания ответа (сек), не путать с JSON-полем `"model"`.
 
-- JSON с `choices` за ≤30 с → Vision ок, дальше `api.cmd` / `web.cmd`
+- JSON с `choices` за ≤30 с → Vision ок, дальше Compose или `uv run inspectra` + `npm run dev`
 - таймаут / ошибка → чини хост `:8080` у коллеги (не UI)
 - **404 на `:8080/generate` — нормально (это путь Image API).** Текст: только `/v1/chat/completions`
 - Фото отдельно: `curl.exe -s -o NUL -w "%{http_code}" http://192.168.4.101:8000/` (корень может дать 404 — процесс жив; для генерации нужен `POST /generate`)
@@ -125,9 +125,9 @@ docker compose up -d --build
 
 - UI: http://127.0.0.1:5173  (прокси `/api` на порт контейнера `CASE3_PORT`)
 - API: http://127.0.0.1:8010/docs · health: `/api/health`
-- Сборка в Liber идёт с прогрессом (`POST /api/run` → poll `/status`); `api.cmd` **без** `--reload` (иначе рвёт длинные job). Dev-reload: `set CASE3_RELOAD=1` перед `api.cmd`.
+- Сборка в Inspectra идёт с прогрессом (`POST /api/run` → poll `/status`); API **без** reload на длинных job. Dev-reload: `CASE3_RELOAD=1 uv run inspectra` из `backend/`.
 
-Сборка и артефакты: через Liber UI → `backend\runs\out\<run_id>\`.
+Сборка и артефакты: через Inspectra UI → `backend\runs\out\<run_id>\`.
 
 ## Env (`.env`)
 
@@ -143,7 +143,7 @@ docker compose up -d --build
 | `IMAGE_API_BASE_URL` | Офисный Image API (`/generate`, `/edit`) |
 | `IMAGE_MAX_IMAGES` | Потолок сгенерированных фото (0 = off, default 2) |
 | `CASE3_IMAGE` | Имя Docker-образа TeX (`case-3:tex`) |
-| `CASE3_LOCAL_TEX` | `1` внутри контейнера `backend` (локальный `latexmk` + `pandoc` без вложенного Docker) |
+| `CASE3_TEX_LOCAL` | `1` внутри контейнера `backend` (локальный `latexmk` + `pandoc` без вложенного Docker) |
 | `CASE3_MAX_CONCURRENT_RUNS` | Число параллельных воркеров сборки отчётов/презентаций (`1..8`, default `3`) |
 | `CASE3_MAX_QUEUED_RUNS` | Размер FIFO-очереди ожидающих сборок (`1..32`, default `8`) |
 | `CASE3_CORS_ORIGINS` | Дополнительные разрешённые CORS-ориджины через запятую |
@@ -153,23 +153,23 @@ docker compose up -d --build
 | | |
 |--|--|
 | нет Docker-образа | Docker Desktop → `docker compose up -d --build` |
-| нет графиков / Playwright | `python -m playwright install chromium` → перезапуск `api.cmd` |
-| нет `\documentclass` / пустой ответ | `.env`: `VISION_REASONING=off`, перезапуск `api.cmd` |
-| HTTP **500** Context size exceeded | `.env`: `VISION_MAX_TOKENS=4096` (не 16384 на LAN GGUF), Source короче, фото/графики=0, рестарт `api.cmd` |
+| нет графиков / Playwright | `python -m playwright install chromium` → перезапуск backend (`docker compose up -d --build backend` или `uv run inspectra`) |
+| нет `\documentclass` / пустой ответ | `.env`: `VISION_REASONING=off`, перезапуск backend |
+| HTTP **500** Context size exceeded | `.env`: `VISION_MAX_TOKENS=4096` (не 16384 на LAN GGUF), Source короче, фото/графики=0, рестарт backend |
 | Завис после TeX на «фото» / `stage=images` / `inject` навсегда | Баг ETA-lock (fixed `4a64a98`+): `git pull`, убей python, один прогон. Image `:8000` мёртв → `IMAGE_MAX_IMAGES=0` |
 | «PDF 6 минут» а файла нет | Это не latexmk — LLM + deadlock на 2-й стадии; после pull PDF ~секунды после TeX |
-| Куча `running` в `backend\runs\out` | Task Manager → убей все `python`, один `api.cmd`, один прогон |
+| Куча `running` в `backend\runs\out` | Task Manager → убей все `python`, один backend, один прогон |
 | HTTP **409** | Третий `POST /api/run`: один прогон уже идёт, второй ждёт (`202 queued`). Сброс слота — `POST /api/pipeline/slot/reset`, только если поток мёртв |
 | Коллега «404» | Не тот URL: Qwen≠`/generate`; или качаешь PDF пока `status=running` |
-| мало текста / нет графиков (обрыв) | поднять `VISION_MAX_TOKENS` (≥12288 при 4–5 графиках); UI «Графиков ≤» + `CASE3_MAX_CHARTS`; рестарт `api.cmd` |
+| мало текста / нет графиков (обрыв) | поднять `VISION_MAX_TOKENS` (≥12288 при 4–5 графиках); UI «Графиков ≤» + `CASE3_MAX_CHARTS`; рестарт backend |
 | Dry-run | графиков не будет — снять галку, нужен Vision |
 | нет Vision | `.env` или UI → Dry-run |
-| порт занят | закрой старые `api.cmd` / `web.cmd` |
+| порт занят | закрой старые процессы / `docker compose down` |
 | отдать логи | `scripts\push-debug.cmd` → ветка `debug/upload-STAMP` (slim: tex/logs/json/raw, без PNG/slides; `KEEP_MEDIA=1` / `KEEP_PDF=1` по необходимости) |
 
 ## Папки
 
-`frontend\` · `backend\` (`src`, `stimulsoft`, `prompt`, `assets`, `runs`) · `docker-compose.yml`
+`frontend\` · `backend\` (`src`, `prompt`, `assets`, `runs`) · `stimulsoft\` · `docker-compose.yml`
 
 ## Windows checklist после pull
 
@@ -177,4 +177,4 @@ docker compose up -d --build
 2. `backend\.env` с Qwen URL и `stimulsoft\.env` с Postgres и лицензией; оба файла не в git
 3. `.mrt` в `stimulsoft\dashboards\`
 4. http://127.0.0.1:5173/api/health → `"ok": true`
-5. Liber: «BI система», затем отчёт в панели
+5. Inspectra: «BI система», затем отчёт в панели

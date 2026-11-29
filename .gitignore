@@ -13,6 +13,7 @@ build/
 .code-review-graph/
 
 # Home-only. The Docker images do not copy these.
+# Docs + agent memory stay on this machine — do not push.
 CLAUDE.md
 .cursor/
 .agents/
