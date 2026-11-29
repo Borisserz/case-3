@@ -18,6 +18,7 @@ from typing import Callable, Protocol
 
 from case3 import prompts
 from case3.pdf_table_quality import (
+    looks_like_prose_grid,
     looks_like_shredded_rows,
     looks_like_shredded_table_markdown,
 )
@@ -133,9 +134,8 @@ def parse_dashboard(
     if pdf_error is not None:
         warnings.append(pdf_error.message)
 
-    # Shredded false-positive grids → plain text, no fake «Таблица PDF» chrome.
-    shredded = any("некорректно" in note for note in warnings)
-    if pdf_md and table_count == 0 and not png_md and shredded:
+    # No real cell grid (prose/thesis/shred fallback) → plain text, no fake chrome.
+    if pdf_md and table_count == 0 and not png_md:
         body = pdf_md if pdf_md.endswith("\n") else pdf_md + "\n"
         return DashboardSource(
             markdown=body,
@@ -1021,7 +1021,7 @@ def _extract_pdf(path: Path) -> tuple[str, int, int, list[str]]:
     notes: list[str] = []
     numeric = 0
     for rows in joined:
-        if looks_like_shredded_rows(rows):
+        if looks_like_shredded_rows(rows) or looks_like_prose_grid(rows):
             continue
         block, note = table_block(rows)
         if block.strip():
@@ -1347,8 +1347,8 @@ def _plausible(rows: list[list[object | None]]) -> bool:
     ]
     if len(nonempty) < 4:
         return False
-    # Exam/prose PDFs often get shredded into 6–8 mid-word columns.
-    if looks_like_shredded_rows(rows):
+    # Exam/prose PDFs: mid-word shreds or paragraph lines wrapped as a grid.
+    if looks_like_shredded_rows(rows) or looks_like_prose_grid(rows):
         return False
     return sum(1 for cell in nonempty if _NUM.search(cell)) >= 2
 

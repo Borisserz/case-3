@@ -228,6 +228,17 @@ def wants_chat_chart(text: str | None, *, has_prior_chart: bool = False) -> bool
     return False
 
 
+# Real series / money / percents — not page numbers from a thesis TOC.
+_DATA_NUM = re.compile(
+    r"(?:"
+    r"\d{1,3}(?:[\s\u00a0]\d{3})+(?:[.,]\d+)?|"  # 1 234 / 12 345,6
+    r"\d+[.,]\d+|"  # 17,8 or 0.3
+    r"\d+\s*%|"  # 42%
+    r"\d{3,}"  # 807, 11490
+    r")"
+)
+
+
 def _has_chartable_table_or_series(text: str | None) -> bool:
     raw = (text or "").strip()
     if not raw:
@@ -239,17 +250,25 @@ def _has_chartable_table_or_series(text: str | None) -> bool:
             # Skip markdown separator rows like | --- | --- |
             if re.fullmatch(r"\|[\s:|-]+\|", s):
                 continue
-            if re.search(r"\d", s):
+            if _DATA_NUM.search(s):
                 table_numeric_rows += 1
     if table_numeric_rows >= 3:
         return True
-    # Also accept 4+ distinct bullet/entity lines with numbers (outside headings)
+    # One dense sentence with several data numbers counts as a series.
+    for line in raw.splitlines():
+        s = line.strip()
+        if not s or s.lstrip().startswith("#"):
+            continue
+        if len(_DATA_NUM.findall(s)) >= 3 and re.search(r"[А-Яа-яA-Za-z]{2,}", s):
+            return True
+    # 4+ label lines with data-like numbers (not «Введение … 3»).
     num_lines = sum(
         1
         for line in raw.splitlines()
         if line.strip()
         and not line.lstrip().startswith("#")
-        and re.search(r"[А-Яа-яA-Za-z]{2,}.*\d", line)
+        and re.search(r"[А-Яа-яA-Za-z]{2,}", line)
+        and _DATA_NUM.search(line)
     )
     return num_lines >= 4
 
@@ -284,12 +303,18 @@ def should_auto_chat_chart(
         return False
     if wants_chat_diagram(raw, has_prior_diagram=has_prior_diagram):
         return False
-    has_data = _has_chartable_table_or_series(source_text) or _has_chartable_table_or_series(answer_text)
-    if not has_data:
+    source_has = _has_chartable_table_or_series(source_text)
+    answer_has = _has_chartable_table_or_series(answer_text)
+    if not source_has and not answer_has:
         return False
-    if _AUTO_CHART_CUE.search(raw) or _ANALYZE.search(raw):
+    # «сравни / доли / динамика» — auto chart when numbers exist.
+    if _AUTO_CHART_CUE.search(raw):
         return True
-    return _has_chartable_table_or_series(answer_text)
+    # «расскажи / опиши» alone must not chart a prose PDF (practice notes, TOC).
+    # Only when both the source and the answer already surface a numeric series.
+    if _ANALYZE.search(raw):
+        return bool(source_has and answer_has)
+    return bool(answer_has)
 
 
 def wants_chat_diagram(text: str | None, *, has_prior_diagram: bool = False) -> bool:
