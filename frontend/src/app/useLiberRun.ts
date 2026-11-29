@@ -493,6 +493,13 @@ async (override?: string, quiet?: { sourceText: string; outputMode: "chat"; titl
       const earlyTitle = userBody.replace(/\s+/g, " ").trim().slice(0, 52);
       rememberRun({
         run_id: runId,
+        status: "running",
+        downloads: {},
+        charts_ok: 0,
+        figures_ok: 0,
+        charts_planned: [],
+        figures_planned: [],
+        warnings: [],
         output_mode:
           (typeof data.output_mode === "string" && data.output_mode) || "chat",
         chat_summary: earlyTitle,
