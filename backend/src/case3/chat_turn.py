@@ -2437,14 +2437,16 @@ _BARE_CHART_JSON = re.compile(
 )
 
 
+# Model often invents ![…](chart) or ![…](https://via.placeholder.com/…).
+# Real PNG is attached as media — never keep markdown images in spoken chat text.
 _FAKE_MD_IMAGE = re.compile(
-    r"!\[[^\]]*\]\(\s*(?!https?:|/)[^)]*\)",
+    r"!\[[^\]]*\]\([^)]*\)",
     re.IGNORECASE,
 )
 
 
 def _strip_fake_images(text: str) -> str:
-    """Drop a model-written ![caption](chart). The PNG is attached separately."""
+    """Drop model-written markdown images. The PNG is attached separately."""
     cleaned = _FAKE_MD_IMAGE.sub("", text or "")
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
     return cleaned.strip()

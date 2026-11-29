@@ -175,6 +175,13 @@ describe("liberRunHelpers", () => {
     assert.equal(chart.includes("(chart)"), false);
     assert.equal(chart.includes("Вот график"), true);
     assert.equal(chart.includes("Сравнение"), true);
+    const placeholder = hideAssemblyGaps(
+      "Построил график.\n\n![График продаж](https://via.placeholder.com/600x400?text=x)\n\nВывод: молоко впереди.",
+    );
+    assert.equal(placeholder.includes("!["), false);
+    assert.equal(placeholder.toLowerCase().includes("placeholder"), false);
+    assert.equal(placeholder.includes("Построил"), true);
+    assert.equal(placeholder.includes("молоко"), true);
   });
 
   it("softMediaFailToast is suppressed for executive presentation mode", () => {

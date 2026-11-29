@@ -104,10 +104,8 @@ export function reportLeadText(
 
 /** Chat copy stays about what arrived. A dead PDF or deck still says so. */
 export function hideAssemblyGaps(text: string): string {
-  const withoutFakeImage = (text || "").replace(
-    /!\[[^\]]*\]\(\s*(?!https?:|\/)[^)]*\)/gi,
-    "",
-  );
+  // Model invents ![…](chart) or placeholder.com URLs; real PNG is a separate attachment.
+  const withoutFakeImage = (text || "").replace(/!\[[^\]]*\]\([^)]*\)/gi, "");
   const heading = /^(?:#{1,6}\s+|\*\*)?\s*недостатк[а-яё]*\s*\**\s*$/i;
   const sentence =
     /[^.!?\n]*?(?:не\s+собрал[а-яё]*|планировалось\s+\d+\s+график[а-яё]*|недостающ[а-яё]{0,12}график[а-яё]*)[^.!?\n]*[.!?…]?/gi;
