@@ -186,6 +186,11 @@ export function mergeServerHistory(
       if (s.pinned && !existing.pinned) existing.pinned = true;
       if (s.folderId && !existing.folderId) existing.folderId = s.folderId;
       if (s.priorRunId) existing.priorRunId = s.priorRunId;
+      // Disk index is what a reload shows. Keep that title once the run is named.
+      if (s.title && s.title !== s.runId) existing.title = s.title;
+      if (typeof s.savedAt === "number" && s.savedAt > (existing.savedAt || 0)) {
+        existing.savedAt = s.savedAt;
+      }
     }
   }
 

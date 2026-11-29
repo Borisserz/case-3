@@ -87,34 +87,51 @@ export function useReportHistory({
   const [historyReady, setHistoryReady] = useState(false);
   const restored = useRef(false);
 
-  // Hydrate history from server on mount
+  // Same scan a full reload uses. The sidebar used to call this only on mount,
+  // so a chat written to disk stayed invisible until the page was opened again.
+  const refreshHistory = useCallback(async () => {
+    try {
+      const res = await fetch("/api/history", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        items?: HistoryItem[];
+        folders?: HistoryFolder[];
+      };
+      if (Array.isArray(data.items) && data.items.length > 0) {
+        setHistory((prev) => mergeServerHistory(prev, data.items || []));
+      }
+      if (Array.isArray(data.folders) && data.folders.length > 0) {
+        setFolders((prev) => mergeServerFolders(prev, data.folders || []));
+      }
+    } catch {
+      /* ignore offline/server not ready */
+    }
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
-    void (async () => {
-      try {
-        const res = await fetch("/api/history");
-        if (!res.ok || cancelled) return;
-        const data = (await res.json()) as {
-          items?: HistoryItem[];
-          folders?: HistoryFolder[];
-        };
-        if (cancelled) return;
-        if (Array.isArray(data.items) && data.items.length > 0) {
-          setHistory((prev) => mergeServerHistory(prev, data.items || []));
-        }
-        if (Array.isArray(data.folders) && data.folders.length > 0) {
-          setFolders((prev) => mergeServerFolders(prev, data.folders || []));
-        }
-      } catch {
-        /* ignore offline/server not ready */
-      } finally {
-        if (!cancelled) setHistoryReady(true);
-      }
-    })();
+    void refreshHistory().finally(() => {
+      if (!cancelled) setHistoryReady(true);
+    });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [refreshHistory]);
+
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) void refreshHistory();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refreshHistory();
+    };
+    window.addEventListener("pageshow", onPageShow);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("pageshow", onPageShow);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [refreshHistory]);
 
   const persistServer = useCallback(
     (items: HistoryItem[], nextFolders: HistoryFolder[]) => {
@@ -139,9 +156,10 @@ export function useReportHistory({
         priorRunId: result.prior_run_id || undefined,
       });
       setHistory(next);
+      void refreshHistory();
       void persistServer(next, folders);
     },
-    [folders, persistServer, setChatTitle],
+    [folders, persistServer, refreshHistory, setChatTitle],
   );
 
   const openHistoryItem = useCallback(

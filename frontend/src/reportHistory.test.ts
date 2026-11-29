@@ -123,7 +123,16 @@ describe("reportHistory folders + pin", () => {
     assert.equal(merged[0].runId, "run_1");
     assert.equal(merged[0].pinned, true);
     assert.equal(merged[0].folderId, "f_1");
+    assert.equal(merged[0].title, "Server 1");
     assert.equal(merged[1].runId, "run_2");
+  });
+
+  it("keeps a local title when the server still names the row by run id", () => {
+    const merged = mergeServerHistory(
+      [{ id: "run_9", runId: "run_9", title: "Создай график", savedAt: 10 }],
+      [{ id: "run_9", runId: "run_9", title: "run_9", savedAt: 10 }],
+    );
+    assert.equal(merged[0].title, "Создай график");
   });
 
   it("merges server folders without duplicates", () => {
