@@ -40,6 +40,7 @@ import {
   sourceParts,
 } from "../domain/sourcePack";
 import { docsForSourceModal } from "../domain/sourceRead";
+import { isExternalFileDrag, leftDropRoot } from "../domain/fileDrag";
 import { uid } from "../domain/runHelpers";
 import { loadOpenChat } from "../domain/openChat";
 import { carriedArtifactId, memoryStripLine } from "../domain/memoryStrip";
@@ -781,6 +782,37 @@ export default function App() {
     showToast,
   });
 
+  // Drop overlay used to stick after Esc / window leave / in-app slide drags:
+  // dragover set `drag`, but dragleave only cleared when target===root.
+  useEffect(() => {
+    if (!drag) return;
+    let lastOver = performance.now();
+    const markOver = () => {
+      lastOver = performance.now();
+    };
+    const clear = () => setDrag(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") clear();
+    };
+    // No dragover ≈ half a second → overlay is stuck; clear without reload.
+    const watchdog = window.setInterval(() => {
+      if (performance.now() - lastOver > 500) clear();
+    }, 250);
+    window.addEventListener("dragover", markOver, true);
+    window.addEventListener("dragend", clear, true);
+    window.addEventListener("drop", clear, true);
+    window.addEventListener("blur", clear);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.clearInterval(watchdog);
+      window.removeEventListener("dragover", markOver, true);
+      window.removeEventListener("dragend", clear, true);
+      window.removeEventListener("drop", clear, true);
+      window.removeEventListener("blur", clear);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [drag]);
+
   const healthReady = Boolean(
     health?.vision_ok && health?.docker_ok && health?.playwright_ok,
   );
@@ -884,13 +916,15 @@ export default function App() {
         if (e.target instanceof Element && e.target.closest(".stimul-modal")) {
           return;
         }
+        if (!isExternalFileDrag(e.dataTransfer)) return;
         e.preventDefault();
         setDrag(true);
       }}
       onDragLeave={(e) => {
-        if (e.currentTarget === e.target) setDrag(false);
+        if (leftDropRoot(e.currentTarget, e.relatedTarget)) setDrag(false);
       }}
       onDrop={(e) => {
+        setDrag(false);
         if (e.target instanceof Element && e.target.closest(".stimul-modal")) {
           return;
         }

@@ -31,6 +31,7 @@ import {
   formatRunStatusError,
   isRunInFlight,
   provisionalSessionTitle,
+  reportLeadText,
   reportReadyText,
   reportTitle,
   rollbackOptimisticRun,
@@ -1172,16 +1173,12 @@ async (override?: string, quiet?: { sourceText: string; outputMode: "chat"; titl
             null,
           );
         }
+        const finalText = reportReadyText(result, streamed);
         return {
           id: pendingId,
           role: "bot" as const,
-          text: reportReadyText(result, streamed),
-          lead:
-            msg.lead ||
-            (result.chat_opening &&
-            result.chat_opening.trim() !== reportReadyText(result, streamed).trim()
-              ? result.chat_opening
-              : msg.lead),
+          text: finalText,
+          lead: reportLeadText(result, finalText) || msg.lead,
           result,
           thinking: msg.thinking,
           thinkingStartedAt: msg.thinkingStartedAt,

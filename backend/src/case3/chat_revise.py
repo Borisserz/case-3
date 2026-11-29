@@ -786,10 +786,11 @@ def try_chat_revise(
         else:
             noted_surface = "chat"
         photo_previews = _photo_preview(work_id, work_dir, act.section)
+    note_previews = photo_previews if photo_previews is not None else chart_previews
     if rows and head_dir.is_dir() and head_id in chain_ids:
-        _note(head_dir, text, say, act, surface=noted_surface, previews=photo_previews)
+        _note(head_dir, text, say, act, surface=noted_surface, previews=note_previews)
     elif work_id in chain_ids and work_dir.is_dir():
-        _note(work_dir, text, say, act, surface=noted_surface, previews=photo_previews)
+        _note(work_dir, text, say, act, surface=noted_surface, previews=note_previews)
     return _payload(
         head_id,
         say,
@@ -798,7 +799,7 @@ def try_chat_revise(
         surface=noted_surface,
         artifact_run_id=work_id,
         isolate=isolate,
-        previews=photo_previews if photo_previews is not None else chart_previews,
+        previews=note_previews,
         memory_section="" if act.op == "undo" and "Отменил" in (say or "") else None,
     )
 

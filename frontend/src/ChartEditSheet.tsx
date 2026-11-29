@@ -184,6 +184,7 @@ export function ChartEditSheet({
   const dirtyType = Boolean(initialType) && chartType !== initialType;
   const dirtyPalette =
     Boolean(initialPalette) && palette !== initialPalette && initialPalette !== "auto";
+  const styleLocked = chartType === "kpi";
 
   async function apply() {
     let warning = typeWarning;
@@ -216,7 +217,7 @@ export function ChartEditSheet({
     onSubmit({
       figureId,
       palette,
-      styleNotes: styleNotes.trim(),
+      styleNotes: styleLocked ? "" : styleNotes.trim(),
       chartType,
     });
   }
@@ -312,9 +313,13 @@ export function ChartEditSheet({
         <input
           id={`style-${figureId}`}
           type="text"
-          placeholder="толще линии, легенда снизу, без сетки…"
+          placeholder={
+            styleLocked
+              ? "Для KPI сейчас доступны только тип и палитра"
+              : "толще линии, легенда снизу, без сетки…"
+          }
           value={styleNotes}
-          disabled={busy}
+          disabled={busy || styleLocked}
           onChange={(e) => setStyleNotes(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !busy) {
@@ -324,7 +329,9 @@ export function ChartEditSheet({
           }}
         />
         <p className="chart-edit-style-hint">
-          превью без текста стиля; текст применится при сохранении
+          {styleLocked
+            ? "Для KPI-текста свободные стилевые правки пока не поддержаны: можно сменить тип графика или палитру."
+            : "Превью выше обновляется по типу и палитре; текст из этого поля применится по кнопке «Готово»."}
         </p>
       </section>
 
@@ -337,8 +344,8 @@ export function ChartEditSheet({
 
       <footer className="chart-edit-foot">
         <p className="chart-edit-foot-hint">
-          Рисунок выше — черновик. Нажмите «В превью», чтобы обновить черновик;
-          PDF и DOCX обновятся по кнопке «Готово».
+          Рисунок выше — черновик. Тип и палитра обновляют его сразу; PDF и DOCX
+          обновятся после сохранения.
         </p>
         <div className="chart-edit-actions">
           {onDelete && (
@@ -378,7 +385,7 @@ export function ChartEditSheet({
             disabled={busy}
             onClick={apply}
           >
-            {busy ? "Обновляю…" : "В превью"}
+            {busy ? "Обновляю…" : "Готово"}
           </button>
           <button
             type="button"

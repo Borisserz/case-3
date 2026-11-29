@@ -90,8 +90,9 @@ export function buildRunFormData(args: BuildRunFormDataArgs): FormData {
     fd.append("source_text", draftSnap.text);
     fd.append("intent", intentText);
   } else {
-    // Chat-only: same text is Source + Intent
-    fd.append("source_text", chatTrim);
+    // Follow-ups in the same chat should reuse prior source on the server
+    // instead of replacing it with the new one-line question.
+    if (!(priorRunId || "").trim()) fd.append("source_text", chatTrim);
     fd.append("intent", intentText);
   }
   const photoBudget =

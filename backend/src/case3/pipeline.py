@@ -32,6 +32,11 @@ from case3.user_photos import (
 )
 log = logging.getLogger("case3.pipeline")
 
+_CHAT_CHART_FALSE_NEGATIVE = re.compile(
+    r"^\s*График не собрался\.\s*",
+    re.IGNORECASE,
+)
+
 # Stages eligible for POST /resume.
 # ``llm`` replays work/*.raw_model.txt and does not call the model again.
 RESUME_STAGES = frozenset({"llm", "images", "charts", "inject", "latex", "docx"})
@@ -1612,6 +1617,8 @@ def run_pipeline(
             meta["charts_ok"] = sum(
                 1 for k, v in media_status.items() if k.startswith("cht_") and isinstance(v, dict) and v.get("ok")
             )
+            if meta["charts_ok"] and _CHAT_CHART_FALSE_NEGATIVE.search(answer or ""):
+                answer = _CHAT_CHART_FALSE_NEGATIVE.sub("", answer or "", count=1).strip()
         if not dry_run and answer == chat_fallback():
             log.error("chat answer fell back to unavailable message run_id=%s", run_id)
             meta["summary_status"] = "error"

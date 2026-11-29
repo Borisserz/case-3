@@ -50,6 +50,28 @@ describe("buildRunFormData", () => {
     assert.equal(fd.get("prior_run_id"), "source_abc");
   });
 
+  it("does not overwrite prior source with a follow-up chat question", () => {
+    const fd = buildRunFormData({
+      file: null,
+      draftSnap: null,
+      chatTrim: "сделай график по данным из файла",
+      intentText: "сделай график по данным из файла",
+      photosSnapshot: [],
+      forbidCharts: false,
+      forbidImages: false,
+      maxCharts: 2,
+      maxImages: 2,
+      maxDiagrams: 2,
+      dryRun: false,
+      workMode: null,
+      deckStyle: DEFAULT_DECK_STYLE,
+      priorRunId: "source_prev",
+    });
+    assert.equal(fd.get("prior_run_id"), "source_prev");
+    assert.equal(fd.get("source_text"), null);
+    assert.equal(fd.get("intent"), "сделай график по данным из файла");
+  });
+
   it("sends the carried file without making it the transcript", () => {
     const fd = buildRunFormData({
       file: null,

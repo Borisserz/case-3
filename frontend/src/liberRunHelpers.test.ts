@@ -11,6 +11,7 @@ import {
   provisionalSessionTitle,
   hideAssemblyGaps,
   isCannedStatus,
+  reportLeadText,
   reportReadyText,
   reportTitle,
   rollbackOptimisticRun,
@@ -113,6 +114,29 @@ describe("liberRunHelpers", () => {
         insufficient_data: true,
       } as never),
       /недостаточно данных/i,
+    );
+  });
+
+  it("reportLeadText hides duplicate lead for plain chat", () => {
+    assert.equal(
+      reportLeadText(
+        {
+          output_mode: "chat",
+          chat_opening: "Вот анализ по данным.",
+        } as never,
+        "Вот анализ по данным.",
+      ),
+      undefined,
+    );
+    assert.equal(
+      reportLeadText(
+        {
+          output_mode: "report",
+          chat_opening: "Собираю отчёт по данным.",
+        } as never,
+        "Отчёт готов",
+      ),
+      "Собираю отчёт по данным.",
     );
   });
 

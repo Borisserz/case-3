@@ -204,8 +204,9 @@ def edit_figure_in_run(
 
     def _mut_fig_edit(m: dict[str, Any]) -> None:
         if frozen_name:
-            from case3.chat_memory import point_old_previews_at_freeze
+            from case3.chat_memory import ensure_shown_previews, point_old_previews_at_freeze
 
+            ensure_shown_previews(out_dir.parent.parent.parent, str(m.get("run_id") or out_dir.name), m)
             point_old_previews_at_freeze(m, figure_id, frozen_name)
         med = dict(m.get("media_status") or {})
         med[figure_id] = {"ok": True, "path": str(dest), "kind": "figure"}

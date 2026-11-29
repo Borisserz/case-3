@@ -368,6 +368,33 @@ def sanitize_chart_html(html: str) -> str:
     text = text.strip()
     if not text:
         raise ChartHtmlError("chart html empty after sanitize")
+    # Our product type is `donut`, but Chart.js controller name is `doughnut`.
+    # Normalize here so every render path (chat, edit, rebuild, slides) stays valid.
+    text = re.sub(
+        r"""(type\s*:\s*['"])donut(['"])""",
+        r"\1doughnut\2",
+        text,
+        flags=re.I,
+    )
+    text = re.sub(
+        r"""(type\s*:\s*['"])horizontal_bar(['"])""",
+        r"\1bar\2",
+        text,
+        flags=re.I,
+    )
+    if re.search(r"""type\s*:\s*['"]bar['"]""", text, flags=re.I) and re.search(
+        r"""type\s*:\s*['"]horizontal_bar['"]""",
+        html or "",
+        flags=re.I,
+    ):
+        if "indexAxis" not in text:
+            text = re.sub(
+                r"(options\s*:\s*\{)",
+                r"\1indexAxis:'y',",
+                text,
+                count=1,
+                flags=re.I,
+            )
     # Frame sets responsive:false; model often overrides → blank / tiny canvas.
     text = re.sub(r"responsive\s*:\s*true", "responsive:false", text, flags=re.I)
     text = re.sub(

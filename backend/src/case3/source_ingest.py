@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator, Literal
 
+from case3.pdf_table_quality import looks_like_shredded_table_markdown
 from case3.pdf_text_gate import PdfPageWarning, triage_pdf
 
 SupportedFormat = Literal["txt", "md", "pdf", "docx", "doc", "docm", "rtf"]
@@ -281,6 +282,18 @@ def _pdf_to_markdown(path: Path) -> tuple[str, list[str]]:
         if prose:
             md = prose + "\n"
             warns = [note for note in warns if "не разбилась" not in note]
+    elif looks_like_shredded_table_markdown(md):
+        prose = _pdf_via_pdfium(path).strip()
+        if prose:
+            md = prose + "\n"
+            warns = [
+                note
+                for note in warns
+                if "не разбилась" not in note and "яче" not in note.lower()
+            ]
+            warns.append(
+                "PDF разобрался как таблица некорректно, оставлен текстовый слой страницы."
+            )
     if not md.strip():
         raise ScanPdfError(
             "Из PDF не удалось извлечь текст (пустой текстовый слой или только "

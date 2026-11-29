@@ -585,8 +585,9 @@ def edit_chart_in_run(
     # meta media_status
     def _mut_chart_edit(m: dict[str, Any]) -> None:
         if frozen_name:
-            from case3.chat_memory import point_old_previews_at_freeze
+            from case3.chat_memory import ensure_shown_previews, point_old_previews_at_freeze
 
+            ensure_shown_previews(out_dir.parent.parent.parent, str(m.get("run_id") or out_dir.name), m)
             point_old_previews_at_freeze(m, chart_id, frozen_name)
         med = dict(m.get("media_status") or {})
         med[chart_id] = {"ok": True, "path": str(dest), "kind": "chart"}
@@ -662,6 +663,7 @@ def paint_hue_charts_in_run(
     want = (chart_type or "").strip()
     painted = 0
     painted_paths: dict[str, Path] = {}
+    frozen_names: dict[str, str] = {}
     batch_items: list[tuple[str, dict[str, Any], Path, Path]] = []
     for index, chart in enumerate(charts):
         cid = str(chart.get("id") or "").strip()
@@ -682,6 +684,9 @@ def paint_hue_charts_in_run(
         chart["hue"] = hue
         charts[index] = chart
         png_path = figs_dir / f"{cid}.png"
+        from case3.chat_memory import freeze_figure_file
+
+        frozen_names[cid] = freeze_figure_file(out_dir, cid)
         batch_items.append((cid, chart, png_path, work_root / cid))
         painted += 1
     if not painted:
@@ -695,8 +700,14 @@ def paint_hue_charts_in_run(
     fj_path.write_text(json.dumps(fj, ensure_ascii=False, indent=2), encoding="utf-8")
 
     def _mut(meta: dict[str, Any]) -> None:
+        from case3.chat_memory import ensure_shown_previews, point_old_previews_at_freeze
+
         med = dict(meta.get("media_status") or {})
         for cid, png_path in painted_paths.items():
+            frozen = frozen_names.get(cid) or ""
+            if frozen:
+                ensure_shown_previews(out_dir.parent.parent.parent, str(meta.get("run_id") or out_dir.name), meta)
+                point_old_previews_at_freeze(meta, cid, frozen)
             med[cid] = {"ok": True, "path": str(png_path), "kind": "chart"}
         meta["media_status"] = med
 
@@ -764,6 +775,7 @@ def fade_charts_in_run(
     figs_dir.mkdir(parents=True, exist_ok=True)
     work_root = out_dir / "chart_fade_work"
     painted_paths: dict[str, Path] = {}
+    frozen_names: dict[str, str] = {}
     batch_items: list[tuple[str, dict[str, Any], Path, Path]] = []
     for index, chart in enumerate(charts):
         cid = str(chart.get("id") or "").strip()
@@ -774,6 +786,9 @@ def fade_charts_in_run(
         chart["style_user"] = True
         charts[index] = chart
         png_path = figs_dir / f"{cid}.png"
+        from case3.chat_memory import freeze_figure_file
+
+        frozen_names[cid] = freeze_figure_file(out_dir, cid)
         batch_items.append((cid, chart, png_path, work_root / cid))
     batch_res = render_charts_batch(batch_items) if batch_items else {}
     for cid, _chart, png_path, _cdir in batch_items:
@@ -784,8 +799,14 @@ def fade_charts_in_run(
     fj_path.write_text(json.dumps(fj, ensure_ascii=False, indent=2), encoding="utf-8")
 
     def _mut(meta: dict[str, Any]) -> None:
+        from case3.chat_memory import ensure_shown_previews, point_old_previews_at_freeze
+
         med = dict(meta.get("media_status") or {})
         for cid, png_path in painted_paths.items():
+            frozen = frozen_names.get(cid) or ""
+            if frozen:
+                ensure_shown_previews(out_dir.parent.parent.parent, str(meta.get("run_id") or out_dir.name), meta)
+                point_old_previews_at_freeze(meta, cid, frozen)
             med[cid] = {"ok": True, "path": str(png_path), "kind": "chart"}
         meta["media_status"] = med
 
@@ -900,12 +921,13 @@ def recolor_all_charts_in_run(
     fj_path.write_text(json.dumps(fj, ensure_ascii=False, indent=2), encoding="utf-8")
 
     def _mut_recolor(m: dict[str, Any]) -> None:
-        from case3.chat_memory import point_old_previews_at_freeze
+        from case3.chat_memory import ensure_shown_previews, point_old_previews_at_freeze
 
         med = dict(m.get("media_status") or {})
         for cid, png_path in recolored_paths.items():
             frozen = frozen_names.get(cid) or ""
             if frozen:
+                ensure_shown_previews(out_dir.parent.parent.parent, str(m.get("run_id") or out_dir.name), m)
                 point_old_previews_at_freeze(m, cid, frozen)
             med[cid] = {"ok": True, "path": str(png_path), "kind": "chart"}
         m["chart_palette"] = palette_id

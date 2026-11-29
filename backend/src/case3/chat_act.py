@@ -1520,6 +1520,22 @@ def chart_type_named(text: str | None) -> str:
     return ""
 
 
+def _short_chart_type_reply(text: str | None) -> str:
+    """Allow terse follow-ups like «точки» after a chart already exists."""
+    raw = _norm(text or "").strip(" .!?")
+    if not raw:
+        return ""
+    if len(raw) > 48 or len(raw.split()) > 5:
+        return ""
+    if re.search(
+        r"слайд|таблиц|раздел|абзац|фото|схем|пункт|спис|меньше|больше|крупнее|мельче",
+        raw,
+        re.IGNORECASE,
+    ):
+        return ""
+    return chart_type_named(f"график {raw}")
+
+
 def parse_title(text: str | None) -> str:
     """«Поменяй заголовок на Гомель» → Гомель. Empty when no new title."""
     raw = _norm(text or "")
@@ -1661,9 +1677,41 @@ def _unsupported_shape(raw: str) -> bool:
 
 _CLAUSE_JOIN = re.compile(r"\s+и\s+|;\s+")
 _CLAUSE_VERB = re.compile(
-    r"убери|удали|перекрас|перепиш|сократ|добав|перестав|смен|поменя|замен|отмен|верни правк|измени",
+    r"сделай|сделать|постро|собер|нарису|убери|удали|перекрас|перепиш|сократ|"
+    r"добав|перестав|смен|поменя|замен|отмен|верни правк|измени",
     re.IGNORECASE,
 )
+
+
+def _looks_like_edit_tail(text: str) -> bool:
+    """True when the second «и …» piece is its own edit, not prose polish."""
+    raw = _norm(text or "").strip(" ,.")
+    if not raw:
+        return False
+    # «перепиши введение и сделай короче» stays one section edit.
+    if re.fullmatch(
+        r"сделай(?:те)?\s+(?:короче|подробнее|длиннее|кратко|развёрнуто|развернуто)",
+        raw,
+        re.IGNORECASE,
+    ):
+        return False
+    if hue_edit(raw):
+        return True
+    if _short_chart_type_reply(raw):
+        return True
+    if parse_chart_categories(raw):
+        return True
+    if chart_type_named(raw) or chart_type_named(f"график {raw}"):
+        return True
+    if re.search(
+        r"убери|удали|перекрас|перепиш|сократ|добав|перестав|смен|поменя|замен|"
+        r"отмен|верни правк|измени|график|столб|лине|точе|площад|круг|пончик|"
+        r"слайд|таблиц|схем|фото",
+        raw,
+        re.IGNORECASE,
+    ):
+        return True
+    return False
 
 
 def edit_clauses(text: str | None) -> list[str]:
@@ -1675,7 +1723,11 @@ def edit_clauses(text: str | None) -> list[str]:
     if not raw:
         return []
     parts = [part.strip(" ,.") for part in _CLAUSE_JOIN.split(raw) if part.strip()]
-    if len(parts) < 2 or not all(_CLAUSE_VERB.search(part) for part in parts):
+    if len(parts) < 2:
+        return [raw]
+    if not _CLAUSE_VERB.search(parts[0]):
+        return [raw]
+    if not all(_looks_like_edit_tail(part) for part in parts[1:]):
         return [raw]
     return parts
 
@@ -2495,6 +2547,8 @@ def resolve_act(
         )
 
     named_chart = chart_type_named(raw)
+    if not named_chart and has_chart:
+        named_chart = _short_chart_type_reply(raw)
     other_type = bool(re.search(r"друг\w*\s+тип", raw, re.IGNORECASE))
     chart_verb = bool(
         re.search(
@@ -2503,12 +2557,7 @@ def resolve_act(
             re.IGNORECASE,
         )
     )
-    if (
-        has_chart
-        and not question
-        and not _explicit_new_artifact(raw)
-        and not named_chart
-    ):
+    if has_chart and not _explicit_new_artifact(raw) and not named_chart:
         picked = parse_chart_categories(raw)
         if picked:
             mode, names = picked
@@ -2576,7 +2625,7 @@ def resolve_act(
             say=f"Меняю графики на {CHART_SAY[chart]}. Числа те же.",
         )
 
-    if has_chart and not question and not _explicit_new_artifact(raw):
+    if has_chart and not _explicit_new_artifact(raw):
         picked = parse_chart_categories(raw)
         if picked:
             mode, names = picked

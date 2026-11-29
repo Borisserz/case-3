@@ -91,6 +91,17 @@ export function reportReadyText(result?: RunResult, streamed?: string): string {
   return "Отчёт готов";
 }
 
+export function reportLeadText(
+  result?: RunResult,
+  finalText?: string,
+): string | undefined {
+  const opening = (result?.chat_opening || "").trim();
+  if (!opening) return undefined;
+  if ((result?.output_mode || "").trim() === "chat") return undefined;
+  const text = (finalText || "").trim();
+  return opening !== text ? opening : undefined;
+}
+
 /** Chat copy stays about what arrived. A dead PDF or deck still says so. */
 export function hideAssemblyGaps(text: string): string {
   const withoutFakeImage = (text || "").replace(

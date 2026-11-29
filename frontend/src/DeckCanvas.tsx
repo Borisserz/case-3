@@ -327,16 +327,36 @@ function MediaSlot({
   const img = mediaUrl(runId, mediaId, version);
   const live = Boolean(previewHtml && open && mediaId?.startsWith("cht_"));
   const diagram = Boolean(diagramMermaid && mediaId?.startsWith("dia_"));
+  const [diagramBroken, setDiagramBroken] = useState(false);
+  useEffect(() => {
+    setDiagramBroken(false);
+  }, [diagramMermaid, mediaId]);
   const effectiveId = mediaId || "usr_01";
   const kind = mediaKind(effectiveId);
   const clickable = Boolean(editing && onMediaClick);
   const className = `deck-cv-media${hero ? " deck-cv-media-hero" : ""}${
     clickable ? " is-editable" : ""
   }${open ? " is-open" : ""}`;
+  // Live Mermaid can fail after a frontend rebuild (stale hashed chunk → HTML
+  // MIME error). Prefer the already-rendered slide PNG when that happens.
   const body = live ? (
     <div className="deck-cv-live">
       <LiveChart html={previewHtml || ""} compact />
     </div>
+  ) : diagram && !diagramBroken ? (
+    <div className="deck-cv-diagram-live">
+      <MermaidView
+        source={diagramMermaid || ""}
+        className="is-slide"
+        highlightNodeIds={highlightNodeIds}
+        onNodeHover={onNodeHover}
+        onError={(err) => {
+          if (err && img) setDiagramBroken(true);
+        }}
+      />
+    </div>
+  ) : img ? (
+    <img src={img} alt="" />
   ) : diagram ? (
     <div className="deck-cv-diagram-live">
       <MermaidView
@@ -346,8 +366,6 @@ function MediaSlot({
         onNodeHover={onNodeHover}
       />
     </div>
-  ) : img ? (
-    <img src={img} alt="" />
   ) : (
     <div className="deck-cv-empty deck-cv-empty--clickable">
       <span className="deck-cv-empty-icon" aria-hidden>📷</span>

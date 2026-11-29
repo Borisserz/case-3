@@ -28,7 +28,7 @@ import {
   type HistoryFolder,
   type HistoryItem,
 } from "../domain/reportHistory";
-import { reportReadyText, reportTitle, uid } from "../domain/runHelpers";
+import { reportLeadText, reportReadyText, reportTitle, uid } from "../domain/runHelpers";
 import { loadOpenChat, rememberOpenChat } from "../domain/openChat";
 import {
   artifactRunIds,
@@ -283,15 +283,12 @@ export function useReportHistory({
           });
         }
         if (!remembered.length && (hasArtifact || hasChat)) {
+          const finalText = reportReadyText(result);
           next.push({
             id: uid(),
             role: "bot",
-            text: reportReadyText(result),
-            lead:
-              result.chat_opening &&
-              result.chat_opening.trim() !== reportReadyText(result).trim()
-                ? result.chat_opening
-                : undefined,
+            text: finalText,
+            lead: reportLeadText(result, finalText),
             result: shown,
           });
         }

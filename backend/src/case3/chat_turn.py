@@ -2118,9 +2118,19 @@ def chat_report_block(root, prior_run_id: str, user_text: str) -> str:
 def limit_note(intent: str) -> str:
     """Tell the talk model that this line did not edit the file."""
     from case3.chat_act import _EDIT, _PROSE, _unsupported_shape, resolve_act
+    from case3.turn_route import wants_chat_chart, wants_chat_diagram
 
     line = latest_user_line(intent)
     if not line:
+        return ""
+    # New chart/diagram builds must not get the «не умею» poison note.
+    # Unsupported edits of an existing chart («поменяй числа на графике») still do.
+    _chart_number_edit = re.search(
+        r"(?:поменя|замен|измен|прав)\w*.{0,24}числ|числ\w*.{0,24}(?:поменя|замен|измен|прав)",
+        line,
+        re.IGNORECASE,
+    )
+    if wants_chat_diagram(line) or (wants_chat_chart(line) and not _chart_number_edit):
         return ""
     act = resolve_act(
         line,

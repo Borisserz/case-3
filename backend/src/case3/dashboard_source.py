@@ -17,6 +17,10 @@ from pathlib import Path
 from typing import Callable, Protocol
 
 from case3 import prompts
+from case3.pdf_table_quality import (
+    looks_like_shredded_rows,
+    looks_like_shredded_table_markdown,
+)
 from case3.pdf_text_gate import triage_pdf
 
 log = logging.getLogger(__name__)
@@ -124,6 +128,24 @@ def parse_dashboard(
         if png_error or pdf_error:
             raise png_error or pdf_error
 
+    if png_error is not None:
+        warnings.append(png_error.message)
+    if pdf_error is not None:
+        warnings.append(pdf_error.message)
+
+    # Shredded false-positive grids → plain text, no fake «Таблица PDF» chrome.
+    shredded = any("некорректно" in note for note in warnings)
+    if pdf_md and table_count == 0 and not png_md and shredded:
+        body = pdf_md if pdf_md.endswith("\n") else pdf_md + "\n"
+        return DashboardSource(
+            markdown=body,
+            png_markdown="",
+            pdf_markdown=pdf_md,
+            warnings=warnings,
+            pdf_table_count=0,
+            pdf_numeric_cells=numeric_cells,
+        )
+
     parts = ["# Данные дашборда", ""]
     if png_md and pdf_md:
         parts += [
@@ -138,10 +160,6 @@ def parse_dashboard(
             "Текст ниже — чтение снимка. Где цифра не читается, стоит «не разобрать».",
             "",
         ]
-    if png_error is not None:
-        warnings.append(png_error.message)
-    if pdf_error is not None:
-        warnings.append(pdf_error.message)
     if png_md:
         parts += ["## Экран", "", png_md.rstrip(), ""]
     if pdf_md:
@@ -1003,16 +1021,32 @@ def _extract_pdf(path: Path) -> tuple[str, int, int, list[str]]:
     notes: list[str] = []
     numeric = 0
     for rows in joined:
+        if looks_like_shredded_rows(rows):
+            continue
         block, note = table_block(rows)
         if block.strip():
             blocks.append(block.rstrip())
         if note:
             notes.append(note)
         numeric += _numeric_cells(rows)
+
     if blocks:
         parts = [text for text in loose if text]
         parts.extend(blocks)
-        return "\n\n".join(parts).rstrip() + "\n", len(blocks), numeric, notes
+        md = "\n\n".join(parts).rstrip() + "\n"
+        if not looks_like_shredded_table_markdown(md):
+            return md, len(blocks), numeric, notes
+        notes.append(
+            "PDF разобрался как таблица некорректно, оставлен текстовый слой страницы."
+        )
+
+    # Leftover "outside table" scraps are often worse than the text layer
+    # when every grid was a false positive (exam/prose PDFs).
+    prose = _pdf_via_pdfium(path).strip()
+    if prose:
+        if not any("некорректно" in note for note in notes):
+            notes.append("Таблица не разбилась на ячейки, оставлен текст страницы.")
+        return prose + "\n", 0, _numeric_in_text(prose), notes
 
     text = "\n\n".join(text for text in loose if text).strip()
     if not text:
@@ -1020,8 +1054,41 @@ def _extract_pdf(path: Path) -> tuple[str, int, int, list[str]]:
             "Из PDF не удалось извлечь текст.",
             code="empty_pdf",
         )
-    notes.append("Таблица не разбилась на ячейки, оставлен текст страницы.")
+    if not any("не разбилась" in note or "некорректно" in note for note in notes):
+        notes.append("Таблица не разбилась на ячейки, оставлен текст страницы.")
     return text + "\n", 0, _numeric_in_text(text), notes
+
+
+def _pdf_via_pdfium(path: Path) -> str:
+    import pypdfium2 as pdfium
+
+    pdf = pdfium.PdfDocument(str(path))
+    parts: list[str] = []
+    try:
+        for index in range(len(pdf)):
+            page = pdf[index]
+            try:
+                textpage = page.get_textpage()
+                try:
+                    text = textpage.get_text_range()
+                finally:
+                    textpage.close()
+            finally:
+                page.close()
+            cleaned = "\n".join(
+                line.rstrip()
+                for line in (text or "").replace("\r", "").splitlines()
+                if line.strip()
+            ).strip()
+            if not cleaned:
+                continue
+            if len(pdf) > 1:
+                parts.append(f"## Страница {index + 1}\n\n{cleaned}")
+            else:
+                parts.append(cleaned)
+    finally:
+        pdf.close()
+    return "\n\n".join(parts)
 
 
 def choose_grids(
@@ -1279,6 +1346,9 @@ def _plausible(rows: list[list[object | None]]) -> bool:
         if _clean_cell(cell)
     ]
     if len(nonempty) < 4:
+        return False
+    # Exam/prose PDFs often get shredded into 6–8 mid-word columns.
+    if looks_like_shredded_rows(rows):
         return False
     return sum(1 for cell in nonempty if _NUM.search(cell)) >= 2
 

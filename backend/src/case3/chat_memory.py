@@ -1100,6 +1100,19 @@ def _shown_or_live_previews(
     return _chat_previews(root, run_id, meta)
 
 
+def ensure_shown_previews(
+    root: Path, run_id: str, meta: dict[str, Any]
+) -> list[dict[str, str]]:
+    """Persist the current preview list before an in-place media edit rewrites files."""
+    stored = _preview_notes(meta.get("shown_previews"))
+    if stored:
+        return stored
+    live = _chat_previews(root, run_id, meta)
+    if live:
+        meta["shown_previews"] = live
+    return live
+
+
 def _chat_previews(root: Path, run_id: str, meta: dict[str, Any]) -> list[dict[str, str]]:
     """Inline chat chart/diagram PNG previews (cht_* / dia_*) for a run."""
     rid = (run_id or "").strip()
