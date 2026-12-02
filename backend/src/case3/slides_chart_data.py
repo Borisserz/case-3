@@ -459,11 +459,15 @@ _TOKEN = re.compile(r"[0-9A-Za-zА-Яа-яЁё]{4,}")
 _FILLER_LAYOUTS = frozenset({"card_row", "bullets", "callout", "section"})
 
 
-def _clip_label(text: str | None, limit: int = 80) -> str:
+def _clip_label(text: str | None, limit: int = 160) -> str:
     raw = " ".join(str(text or "").split())
     if len(raw) <= limit:
         return raw
-    return raw[: limit - 1].rstrip() + "…"
+    cut = raw[:limit].rstrip()
+    space = cut.rfind(" ")
+    if space >= max(8, limit // 4):
+        cut = cut[:space].rstrip()
+    return cut
 
 
 def _tokens(text: str) -> set[str]:

@@ -970,7 +970,7 @@ export function ReportBody({
                     <button
                       type="button"
                       className="report-media-edit-btn"
-                      title="Редактировать схему"
+                      title="Открыть схему"
                       onClick={() => {
                         jumpDiagram();
                       }}

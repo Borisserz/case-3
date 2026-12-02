@@ -54,7 +54,7 @@ _TYPE_HEADERS: dict[str, frozenset[str]] = {
 _ID_OK = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 _FENCE = re.compile(r"^```(?:mermaid)?\s*\n([\s\S]*?)\n?```\s*$", re.I)
 _MAX_BODY = 6000
-_MAX_TITLE = 80
+_MAX_TITLE = 160
 _FIRST_TOKEN = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*)")
 _HEX_COLOR = re.compile(r"#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})\b")
 _CLICK_LINE = re.compile(r"(?im)^\s*click\s+.*$")
@@ -437,6 +437,112 @@ def _quote_flowchart_nodes(mermaid: str) -> str:
     return "\n".join(out_lines)
 
 
+_MINDMAP_HDR = re.compile(r"^\s*mindmap\b", re.IGNORECASE)
+_MINDMAP_SKIP = re.compile(
+    r"^\s*(?:%%|classDef\b|class\s|style\s|linkStyle\b|click\b)",
+    re.IGNORECASE,
+)
+
+
+def _mindmap_line_indent(line: str) -> int:
+    """Leading spaces after expanding tabs (Mermaid treats tab ≈ spaces)."""
+    expanded = line.expandtabs(2)
+    return len(expanded) - len(expanded.lstrip(" "))
+
+
+def _mindmap_failing_index(indents: list[int]) -> int | None:
+    """Index of the first node Mermaid would reject as a second root / orphan.
+
+    Mirrors mindmap ``getParent``: first node is root (level 0); every later
+    node needs some earlier node with a strictly smaller relative level.
+    """
+    if not indents:
+        return None
+    base = indents[0]
+    levels = [0]
+    for i, ind in enumerate(indents[1:], start=1):
+        rel = ind - base
+        if rel <= 0:
+            return i
+        if not any(lv < rel for lv in levels):
+            return i
+        levels.append(rel)
+    return None
+
+
+def mindmap_indent_ok(mermaid: str) -> bool:
+    """True when a mindmap has a single root indent tree (or is not a mindmap)."""
+    lines = (mermaid or "").splitlines()
+    first = first_meaningful_line(mermaid)
+    if not _MINDMAP_HDR.match(first):
+        return True
+    indents: list[int] = []
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or _MINDMAP_HDR.match(stripped) or _MINDMAP_SKIP.match(stripped):
+            continue
+        if stripped == "---":
+            continue
+        indents.append(_mindmap_line_indent(line))
+    return _mindmap_failing_index(indents) is None
+
+
+def _repair_mindmap_indent(mermaid: str) -> str:
+    """Lift flat / second-root mindmap siblings under the first root node.
+
+    Models often emit::
+
+        mindmap
+          Тема
+          Ветка1
+          Ветка2
+
+    Mermaid then throws ``There can be only one root. No parent could be found``.
+    Keep the first content line as root; deepen every other node until the tree
+    is valid.
+    """
+    lines = (mermaid or "").splitlines()
+    first = first_meaningful_line(mermaid)
+    if not _MINDMAP_HDR.match(first):
+        return mermaid
+
+    nodes: list[tuple[int, int]] = []  # (line_index, indent)
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if not stripped or _MINDMAP_HDR.match(stripped) or _MINDMAP_SKIP.match(stripped):
+            continue
+        if stripped == "---":
+            continue
+        nodes.append((i, _mindmap_line_indent(line)))
+    if len(nodes) < 2:
+        return mermaid
+
+    indents = [ind for _, ind in nodes]
+    base = indents[0]
+    step = 2
+    for ind in indents[1:]:
+        if ind > base:
+            step = max(2, ind - base)
+            break
+
+    for _ in range(len(indents) * 4):
+        bad = _mindmap_failing_index(indents)
+        if bad is None:
+            break
+        if indents[bad] <= base:
+            indents[bad] = base + step
+        else:
+            indents[bad] += step
+    else:
+        return mermaid
+
+    out = list(lines)
+    for (line_i, _old), new_ind in zip(nodes, indents):
+        stripped = out[line_i].strip()
+        out[line_i] = (" " * new_ind) + stripped
+    return "\n".join(out)
+
+
 def _chain_edgeless_flowchart(text: str) -> str:
     """Connect consecutive flowchart nodes when the source has no edges at all.
 
@@ -468,6 +574,29 @@ def _chain_edgeless_flowchart(text: str) -> str:
         return text
     edges = [f"  {left} --> {right}" for left, right in zip(ids, ids[1:])]
     return text.rstrip() + "\n" + "\n".join(edges)
+
+
+_TIMELINE_DROP = re.compile(
+    r"^\s*(?:classDef\b|class\s|style\s|linkStyle\b|click\b)",
+    re.IGNORECASE,
+)
+
+
+def _repair_timeline_body(text: str) -> str:
+    """Drop flowchart leftovers and JSON escapes that break Mermaid timeline."""
+    head = first_meaningful_line(text).casefold()
+    if not head.startswith("timeline"):
+        return text
+    out: list[str] = []
+    for line in text.splitlines():
+        if _TIMELINE_DROP.match(line):
+            continue
+        # JSON-escaped quotes leftover from refine payloads: \"Label\"
+        fixed = line.replace('\\"', '"')
+        # Timeline has no :::role suffixes
+        fixed = re.sub(r":::[A-Za-z][\w-]*", "", fixed)
+        out.append(fixed)
+    return "\n".join(out)
 
 
 def sanitize_mermaid(text: str) -> str:
@@ -504,6 +633,8 @@ def sanitize_mermaid(text: str) -> str:
     raw = re.sub(r"\n{3,}", "\n\n", raw).strip()
     raw = _rewrite_unsafe_colors(raw)
     raw = _chain_edgeless_flowchart(raw)
+    raw = _repair_mindmap_indent(raw)
+    raw = _repair_timeline_body(raw)
     return raw
 
 

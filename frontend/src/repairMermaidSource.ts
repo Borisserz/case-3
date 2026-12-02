@@ -99,6 +99,66 @@ const FLOW_SKIP = new Set([
   "click",
 ]);
 
+const MINDMAP_HDR = /^\s*mindmap\b/i;
+const MINDMAP_SKIP = /^\s*(?:%%|classDef\b|class\s|style\s|linkStyle\b|click\b)/i;
+
+function mindmapLineIndent(line: string): number {
+  const expanded = line.replace(/\t/g, "  ");
+  return expanded.length - expanded.trimStart().length;
+}
+
+function mindmapFailingIndex(indents: number[]): number | null {
+  if (!indents.length) return null;
+  const base = indents[0] ?? 0;
+  const levels = [0];
+  for (let i = 1; i < indents.length; i++) {
+    const rel = (indents[i] ?? 0) - base;
+    if (rel <= 0) return i;
+    if (!levels.some((lv) => lv < rel)) return i;
+    levels.push(rel);
+  }
+  return null;
+}
+
+/** Lift flat mindmap siblings under the first root (Mermaid "No parent could be found"). */
+function repairMindmapIndent(src: string): string {
+  const lines = src.split(/\r?\n/);
+  if (!lines.some((line) => MINDMAP_HDR.test(line))) return src;
+  const nodes: { index: number; indent: number }[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? "";
+    const stripped = line.trim();
+    if (!stripped || MINDMAP_HDR.test(stripped) || MINDMAP_SKIP.test(stripped)) {
+      continue;
+    }
+    if (stripped === "---") continue;
+    nodes.push({ index: i, indent: mindmapLineIndent(line) });
+  }
+  if (nodes.length < 2) return src;
+  const indents = nodes.map((n) => n.indent);
+  const base = indents[0] ?? 0;
+  let step = 2;
+  for (const ind of indents.slice(1)) {
+    if (ind > base) {
+      step = Math.max(2, ind - base);
+      break;
+    }
+  }
+  for (let guard = 0; guard < indents.length * 4; guard++) {
+    const bad = mindmapFailingIndex(indents);
+    if (bad === null) break;
+    const cur = indents[bad] ?? 0;
+    indents[bad] = cur <= base ? base + step : cur + step;
+  }
+  if (mindmapFailingIndex(indents) !== null) return src;
+  const out = [...lines];
+  nodes.forEach((node, i) => {
+    const stripped = (out[node.index] ?? "").trim();
+    out[node.index] = `${" ".repeat(indents[i] ?? 0)}${stripped}`;
+  });
+  return out.join("\n");
+}
+
 /** TD/LR with only node declarations lays out as a gap row and draws no arrows. */
 function chainEdgelessFlowchart(src: string): string {
   const lines = src.split(/\r?\n/);
@@ -131,5 +191,6 @@ export function repairMermaidSource(source: string): string {
   raw = repairSequenceDiagramLines(raw);
   raw = raw.replace(EDGE_LABEL_SPACES, "$1|$2| ");
   raw = chainEdgelessFlowchart(raw);
+  raw = repairMindmapIndent(raw);
   return raw;
 }

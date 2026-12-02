@@ -28,7 +28,8 @@ _EDGE_ONLY = re.compile(
 def mermaid_structurally_ok(mermaid: str) -> bool:
     """Reject common LLM breakage that yields Mermaid ``NODE_DSTART`` / parse errors.
 
-    Does not launch a browser. Fail-open for non-flowchart diagrams.
+    Flowcharts: id-less shapes. Mindmaps: flat second-root indent
+    (``No parent could be found``). Other types fail-open here.
     """
     text = (mermaid or "").strip()
     if not text:
@@ -40,6 +41,10 @@ def mermaid_structurally_ok(mermaid: str) -> bool:
         if s and not s.startswith("%%") and not s.startswith("---"):
             first = s
             break
+    if re.match(r"^\s*mindmap\b", first, re.IGNORECASE):
+        from case3.diagrams import mindmap_indent_ok
+
+        return mindmap_indent_ok(text)
     if not _FLOW_HDR.match(first):
         return True
     for ln in lines:

@@ -33,10 +33,11 @@
   padding: 0.22rem 0.7rem;
   font-size: 0.82rem;
   font-family: var(--font);
-  white-space: nowrap;
-  max-width: 11rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+  line-height: 1.25;
+  word-break: break-word;
   cursor: pointer;
 }
 
@@ -237,10 +238,11 @@
 .diagram-metrics-entity {
   color: var(--muted, #5a6b60);
   font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 9rem;
+  overflow: visible;
+  text-overflow: unset;
+  white-space: normal;
+  line-height: 1.25;
+  word-break: break-word;
 }
 
 .diagram-metrics-value {
@@ -1047,10 +1049,11 @@
   padding: 0.22rem 0.7rem;
   font-size: 0.82rem;
   cursor: pointer;
-  max-width: 12rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow: visible;
+  text-overflow: unset;
+  white-space: normal;
+  line-height: 1.25;
+  word-break: break-word;
 }
 
 .diagram-pane-sib.is-active {
@@ -1822,9 +1825,10 @@
   font-weight: 600;
   line-height: 1.25;
   color: var(--ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+  word-break: break-word;
 }
 
 .deck-file-card-compact-file {

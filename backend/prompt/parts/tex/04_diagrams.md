@@ -33,6 +33,8 @@ First line of `mermaid` **must** match type:
 | timeline | `timeline` |
 | stateDiagram | `stateDiagram-v2` or `stateDiagram` |
 
+Mindmap: **one** root at the shallowest indent; children deeper. Flat siblings at root indent → Mermaid «No parent could be found».
+
 Mini-examples (labels only from Source):
 
 ```text

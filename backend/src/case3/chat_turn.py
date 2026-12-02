@@ -286,7 +286,7 @@ def _focus_table(para: str, stems: set[str], budget: int) -> str | None:
     return "\n".join(kept)
 
 
-# A dashboard of 500 rows fits. Past this, the prompt says how many rows remain.
+# Long dashboard markdown is clipped by character budget, not by a fixed row count.
 _CHAT_SOURCE_CAP = 80_000
 
 
@@ -635,8 +635,10 @@ def _speak(
     user_text: str,
     max_tokens: int,
     on_delta: Callable[[str], None] | None,
+    images: list[tuple[str, str]] | None = None,
 ) -> str:
     parts: list[str] = []
+    vision = list(images or []) or None
 
     def emit(piece: str) -> None:
         if not piece:
@@ -651,6 +653,7 @@ def _speak(
                 system=system,
                 user_text=user_text,
                 reasoning="off",
+                images=vision,
             )
         )
     elif hasattr(client, "stream"):
@@ -659,6 +662,7 @@ def _speak(
             user_text=user_text,
             reasoning="off",
             max_tokens=max_tokens,
+            images=vision,
         ):
             emit(piece or "")
     else:
@@ -667,6 +671,7 @@ def _speak(
                 system=system,
                 user_text=user_text,
                 reasoning="off",
+                images=vision,
             )
         )
     out = "".join(parts).strip()
@@ -686,6 +691,7 @@ def _speak(
                     + "\n\nЗаверши последнюю мысль и итог кратко (2–4 предложения), без повторения начала."
                 ),
                 reasoning="off",
+                images=vision,
             )
         except (LLMError, LLMConfigError, OSError, ValueError):
             cont = ""
@@ -1583,11 +1589,19 @@ def _render_table_chart(
     if item is None:
         return None
     polished = polish_charts([item], palette_id=palette_id)
+    from case3.chart_style import parse_series_hues, paint_series_hues_on_html
+
+    series_map = parse_series_hues(message)
     for chart in polished:
         chart["html"] = full_chat_canvas(
             str(chart.get("html") or ""),
             chart_type=str(chart.get("type") or ""),
         )
+        if series_map:
+            chart["html"] = paint_series_hues_on_html(
+                str(chart.get("html") or ""), series_map
+            )
+            chart["series_hues"] = dict(series_map)
     kept = [
         chart
         for chart in polished
@@ -1798,13 +1812,21 @@ def generate_chat_charts(
     grounded = polish_charts(grounded, palette_id=palette)
     from case3.chart_harden import full_chat_canvas
 
-    named_hue = hue_from_text(message)
+    from case3.chart_style import parse_series_hues, paint_series_hues_on_html
+
+    series_map = parse_series_hues(message)
+    named_hue = "" if series_map else hue_from_text(message)
     for item in grounded:
         item["html"] = full_chat_canvas(
             str(item.get("html") or ""),
             chart_type=str(item.get("type") or ""),
         )
-        if named_hue:
+        if series_map:
+            item["html"] = paint_series_hues_on_html(
+                str(item.get("html") or ""), series_map
+            )
+            item["series_hues"] = dict(series_map)
+        elif named_hue:
             item["html"] = paint_hue_on_html(str(item.get("html") or ""), named_hue)
             item["hue"] = named_hue
     from case3.chart_type_fit import chart_is_stick
@@ -1841,12 +1863,14 @@ def generate_chat_diagram(
     extra_context: str = "",
     previous_diagram: dict | None = None,
     context_block: str = "",
+    preferred_type: str | None = None,
 ) -> tuple[list[dict], dict[str, dict]]:
     """One Mermaid schema from the chat text. No report file."""
     from pathlib import Path
 
     from case3.chart_style import normalize_palette_id
     from case3.diagram_generate import complete_diagrams
+    from case3.diagram_types import parse_diagram_type_choice
     from case3.slides_media import ensure_diagram_pngs
 
     llm = client or _client(2048, 60.0)
@@ -1870,6 +1894,7 @@ def generate_chat_diagram(
     if mem_ctx:
         diag_parts.append(mem_ctx)
     diag_intent = "\n\n".join(diag_parts)
+    pref = preferred_type or parse_diagram_type_choice(message) or parse_diagram_type_choice(intent)
     try:
         diagrams = complete_diagrams(
             intent=diag_intent,
@@ -1877,6 +1902,7 @@ def generate_chat_diagram(
             max_diagrams=1,
             client=llm,
             palette=normalize_palette_id(palette_id),
+            preferred_type=pref,
         )
     except Exception as exc:  # noqa: BLE001 — a picture must not drop the answer
         log.warning("chat diagram generation failed: %s", exc)
@@ -1920,6 +1946,7 @@ def _ask_model(
     *,
     max_tokens: int = _CHAT_ANSWER_TOKENS,
     on_delta: Callable[[str], None] | None = None,
+    images: list[tuple[str, str]] | None = None,
 ) -> str:
     try:
         return _accepted(
@@ -1929,6 +1956,7 @@ def _ask_model(
                 user_text=user_text,
                 max_tokens=max_tokens,
                 on_delta=on_delta,
+                images=images,
             )
         )
     except (LLMError, LLMConfigError, OSError, ValueError) as exc:
@@ -2158,11 +2186,13 @@ def try_chat_answer(
     on_replace: Callable[[str], None] | None = None,
     report: str = "",
     context_block: str = "",
+    images: list[tuple[str, str]] | None = None,
 ) -> str:
     """Full chat answer. No TeX.
 
     A number the user wrote is kept. A number neither they nor the document
     stated is not shown. A clash on the same word becomes one question.
+    Attached photos may be passed as ``images`` (id, data-URL) for vision.
     """
     note, drop = choice_instruction(intent)
     if not _answering_choice(intent):
@@ -2239,23 +2269,34 @@ def try_chat_answer(
         user,
         max_tokens=answer_tokens,
         on_delta=_emit_chunk if (on_delta is not None and on_replace is not None) else None,
+        images=images,
     )
     streamed_raw = "".join(streamed_chunks).strip()
+    # Vision turns: digits on the photo are not in Source text — skip stray filters.
+    has_vision = bool(images)
     stray = (
-        _filter_verifiable_stray(
-            text,
-            stray_numbers(text, allowed),
-            allowed,
-            source,
-            message_ok=msg_ok,
-            user_question=said,
+        []
+        if has_vision
+        else (
+            _filter_verifiable_stray(
+                text,
+                stray_numbers(text, allowed),
+                allowed,
+                source,
+                message_ok=msg_ok,
+                user_question=said,
+            )
+            if text
+            else []
         )
-        if text
-        else []
     )
     from case3.fact_ground import wrong_row_tokens
 
-    wrong = wrong_row_tokens(text, source, said) if text and not stray else []
+    wrong = (
+        []
+        if has_vision
+        else (wrong_row_tokens(text, source, said) if text and not stray else [])
+    )
     shown = bool(streamed_raw)
     if stray and shown:
         kept = _without_stray(text or streamed_raw, stray)

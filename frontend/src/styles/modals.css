@@ -1714,11 +1714,24 @@
   background: color-mix(in srgb, #ef4444 10%, var(--sheet));
 }
 
+.stimul-sheet.is-read .settings-modal-head {
+  align-items: flex-start;
+}
+
 .dash-read-head-controls {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 0.55rem;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.stimul-sheet.is-read .settings-modal-x {
+  flex-shrink: 0;
+  align-self: flex-start;
+  margin-left: 0.15rem;
 }
 
 .dash-read-search {

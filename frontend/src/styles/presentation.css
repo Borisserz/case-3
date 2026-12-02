@@ -207,10 +207,12 @@
   font-weight: 600;
   letter-spacing: -0.02em;
   color: var(--ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: min(42vw, 22rem);
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+  line-height: 1.25;
+  word-break: break-word;
+  max-width: min(52vw, 36rem);
 }
 .presentation-chrome-meta {
   font-size: 0.75rem;
@@ -982,10 +984,11 @@
 .deck-edit-toolbar-label {
   font-weight: 600;
   letter-spacing: 0.02em;
-  max-width: 7rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow: visible;
+  text-overflow: unset;
+  white-space: normal;
+  line-height: 1.25;
+  word-break: break-word;
 }
 .deck-edit-toolbar-sep {
   width: 1px;

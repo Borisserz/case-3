@@ -475,6 +475,161 @@ def paint_hue_on_html(html: str, hue: str) -> str:
     return out
 
 
+_SERIES_STOP = re.compile(
+    r"^(?:для|сделай|сделать|создай|создать|измени|изменить|покрась|перекрась|"
+    r"покрасить|перекрасить|поменяй|поменять|сравни\w*|област\w*|регион\w*|"
+    r"цвет|цвета|цветом|"
+    r"график\w*|столбц\w*|серия|серию|диаграмм\w*|"
+    r"кругов\w*|линейн\w*|горизонтал\w*|вертикал\w*|пончик\w*|кольц\w*|"
+    r"фото\w*|картинк\w*|изображен\w*|машин\w*|цех\w*|"
+    r"ему|ее|её|этот|эта|это|эту|его|их|"
+    r"в|и|а|на|как|или|тоже|ещё|еще|пожалуйста)$",
+    re.IGNORECASE,
+)
+_SERIES_STEMS = (
+    "факт",
+    "план",
+    "текущ",
+    "доля",
+    "отклонен",
+    "прогноз",
+    "бюджет",
+    "выручк",
+    "поступлен",
+)
+
+
+def parse_series_hues(text: str | None) -> dict[str, str]:
+    """Map series name → hue key. Empty when the line is a whole-chart color only."""
+    raw = (text or "").replace("ё", "е").replace("Ё", "Е").strip()
+    if not raw:
+        return {}
+    out: dict[str, str] = {}
+    had_dlya = False
+    for part in re.split(r"[,;]+|(?:\s+и\s+)", raw):
+        part = part.strip()
+        if not part:
+            continue
+        if re.search(r"\bдля\b", part, flags=re.IGNORECASE):
+            had_dlya = True
+        hue = ""
+        for key, pattern in _HUE_WORDS:
+            if re.search(pattern, part, flags=re.IGNORECASE):
+                hue = key
+                break
+        if not hue:
+            continue
+        cleaned = part
+        for _key, pattern in _HUE_WORDS:
+            cleaned = re.sub(pattern + r"\w*", " ", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(
+            r"\b(?:ом|ым|ый|ая|ое|им|ую|ой|ею)\b",
+            " ",
+            cleaned,
+            flags=re.IGNORECASE,
+        )
+        words = [
+            w.casefold()
+            for w in re.findall(r"[A-Za-zА-Яа-яЁё]{3,}", cleaned)
+            if not _SERIES_STOP.match(w)
+        ]
+        if not words:
+            continue
+        token = ""
+        # Prefer known metric stems anywhere in the clause (ignore «сравни области»).
+        for word in words:
+            for stem in _SERIES_STEMS:
+                if word.startswith(stem) or stem.startswith(word):
+                    token = stem
+                    break
+            if token:
+                break
+        if not token:
+            token = words[-1]  # word nearest the color adjective
+            for stem in _SERIES_STEMS:
+                if token.startswith(stem) or stem.startswith(token):
+                    token = stem
+                    break
+        out[token] = hue
+    if not out:
+        return {}
+    # Whole-chart color lines often leave a stray verb/type word — drop those.
+    if len(out) == 1 and not had_dlya:
+        only = next(iter(out))
+        if not any(only.startswith(stem) or stem.startswith(only) for stem in _SERIES_STEMS):
+            return {}
+    return out
+
+
+def _hue_for_label(label: str, mapping: dict[str, str]) -> str:
+    lab = (label or "").casefold()
+    if len(lab) < 2:
+        return ""
+    for key, hue in mapping.items():
+        k = (key or "").casefold()
+        if len(k) < 3:
+            continue
+        if k in lab or lab in k:
+            return hue
+    return ""
+
+
+def _paint_one_dataset_block(block: str, ink: str) -> str:
+    """Set solid backgroundColor + borderColor on one dataset object body."""
+    out = block
+    if re.search(r"backgroundColor\s*:", out, flags=re.I):
+        out = re.sub(
+            r"backgroundColor\s*:\s*(?:\[[^\]]*\]|'[^']*'|\"[^\"]*\"|rgba?\([^)]*\))",
+            f"backgroundColor:'{ink}'",
+            out,
+            count=1,
+            flags=re.I,
+        )
+    else:
+        out = re.sub(r"(\{)", rf"\1backgroundColor:'{ink}',", out, count=1)
+    if re.search(r"borderColor\s*:", out, flags=re.I):
+        out = re.sub(
+            r"borderColor\s*:\s*(?:\[[^\]]*\]|'[^']*'|\"[^\"]*\"|rgba?\([^)]*\))",
+            f"borderColor:'{ink}'",
+            out,
+            count=1,
+            flags=re.I,
+        )
+    else:
+        out = re.sub(
+            r"(backgroundColor\s*:\s*'[^']*')",
+            rf"\1,borderColor:'{ink}'",
+            out,
+            count=1,
+            flags=re.I,
+        )
+    return out
+
+
+_DATASET_OBJ = re.compile(
+    r"\{[^{}]*?\blabel\s*:\s*['\"]([^'\"]+)['\"][^{}]*?\}",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def paint_series_hues_on_html(html: str, mapping: dict[str, str] | None) -> str:
+    """Paint each Chart.js dataset whose label matches a series→hue map."""
+    if not mapping or not (html or "").strip():
+        return html
+    norm = {str(k).casefold(): v for k, v in mapping.items() if v in _HUE_RAMPS}
+    if not norm:
+        return html
+
+    def _repl(match: re.Match[str]) -> str:
+        block = match.group(0)
+        hue = _hue_for_label(match.group(1), norm)
+        if not hue:
+            return block
+        return _paint_one_dataset_block(block, _HUE_RAMPS[hue][0])
+
+    return _DATASET_OBJ.sub(_repl, html)
+
+
 def palette_from_intent(intent: str) -> str:
     """Parse UI palette id from Intent block; ``auto`` when missing/AUTO."""
     m = _PALETTE_INTENT_RE.search(intent or "")

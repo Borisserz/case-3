@@ -37,26 +37,26 @@ _NUMBER_RUN = re.compile(r"\d+(?:[.,]\d+)?")
 
 _MAX_SLIDES = 24
 _MIN_SLIDES_SOFT = 8  # prompt prefers 10–12; hard min stays 3
-_MAX_TITLE = 80
-_MAX_SUBTITLE = 120
-_MAX_TAKEAWAY = 120
-_MAX_KICKER = 40
-_MAX_BULLET = 140
+_MAX_TITLE = 160
+_MAX_SUBTITLE = 240
+_MAX_TAKEAWAY = 240
+_MAX_KICKER = 80
+_MAX_BULLET = 280
 _MAX_BULLETS = 5
-_MAX_CAPTION = 160
+_MAX_CAPTION = 320
 _MAX_KPI = 4
-_MAX_KPI_LABEL = 40
-_MAX_KPI_VALUE = 24
-_MAX_DELTA = 16
-_MAX_TERM = 56
-_MAX_DEFINITION = 280
+_MAX_KPI_LABEL = 80
+_MAX_KPI_VALUE = 48
+_MAX_DELTA = 40
+_MAX_TERM = 96
+_MAX_DEFINITION = 400
 _MAX_CARDS = 3
-_MAX_CARD_KICKER = 48
-_MAX_CARD_TITLE = 72
-_MAX_CARD_BODY = 240
+_MAX_CARD_KICKER = 80
+_MAX_CARD_TITLE = 140
+_MAX_CARD_BODY = 400
 _MAX_TABLE_ROWS = 14
 _MAX_TABLE_COLS = 8
-_MAX_CELL = 48
+_MAX_CELL = 96
 _MAX_CONSECUTIVE_BULLETS = 2
 _KPI_STATUS = frozenset({"up", "down", "flat"})
 
@@ -708,10 +708,14 @@ def _clip_str(val: Any, *, field: str, max_len: int, required: bool = False) -> 
             return ""
     if len(s) <= max_len:
         return s
-    # A 4B model overruns the box. Cut the string; do not fail the deck.
+    # Safety ceiling against LLM spam — cut on a word boundary, never append "…".
     if max_len <= 1:
         return s[:max_len]
-    return s[: max_len - 1].rstrip() + "…"
+    cut = s[:max_len].rstrip()
+    space = cut.rfind(" ")
+    if space >= max(8, max_len // 4):
+        cut = cut[:space].rstrip()
+    return cut
 
 
 def _parse_bullets(raw: Any, *, required: bool) -> list[str]:

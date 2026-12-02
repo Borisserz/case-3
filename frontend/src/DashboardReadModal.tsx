@@ -267,15 +267,15 @@ export const DashboardReadModal = memo(function DashboardReadModal({
                 </button>
               </div>
             ) : null}
-            <button
-              type="button"
-              className="settings-modal-x"
-              onClick={onClose}
-              aria-label="Закрыть"
-            >
-              ×
-            </button>
           </div>
+          <button
+            type="button"
+            className="settings-modal-x"
+            onClick={onClose}
+            aria-label="Закрыть"
+          >
+            ×
+          </button>
         </header>
         <div className="settings-modal-body dash-read-body">
           {docs.length > 1 ? (

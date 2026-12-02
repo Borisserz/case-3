@@ -15,12 +15,11 @@ export function formatMetricChip(m: DiagramMetric): {
   entity: string;
   metric: string;
 } {
-  let entity = (m.entity || "")
+  const entity = (m.entity || "")
     .replace(/\b(SDR|SE|AE|CS|Legal|ICP)\b/gi, "")
     .replace(/\s*[·|]\s*/g, " ")
     .replace(/\s{2,}/g, " ")
     .trim();
-  if (entity.length > 28) entity = `${entity.slice(0, 26)}…`;
   let metric = (m.metric || "").replace(/\s+/g, " ").trim();
   if (m.fromEdge && /^\d/.test(metric) && !/%/.test(metric)) {
     /* keep as-is */

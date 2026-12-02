@@ -15,14 +15,16 @@ Playbook (Source shape → type):
 - ranking / top-N → `horizontal_bar`
 - share / structure / percent → `donut`
 - multi-series compare → `grouped_bar` or `stacked_bar`
-- single big number → `kpi` (HTML `.kpi`, no Chart.js canvas)
+- single big number → `kpi` (HTML `.kpi`, no Chart.js canvas) — **at most one** when the budget is ≥ 2
 - two numeric series scatter → `scatter`
 - simple categories → `bar`
+- dashboard / rich table (regions × fact/plan, shares, ranks) → prefer **series** charts (`grouped_bar`, `bar`, `horizontal_bar`, `donut`), not a strip of KPI cards
 
 Rules:
 
 - If Intent/UI lists preferred types → use those **in order** for successive charts when the Source supports them; otherwise pick the best fit from the playbook and still emit a complete chart.
-- If Intent says AUTO / «на усмотрение» → **you** pick type(s) from Source; never default everything to `bar`.
+- If Intent says AUTO / «на усмотрение» → **you** pick type(s) from Source; never default everything to `bar` **or** everything to `kpi`.
+- When Source has a comparable table/series and ceiling ≥ 3 → emit **several** series charts (about 4 when the budget allows). Soft target, not a hard quota — never invent points. Do **not** replace real series with a strip of KPI cards.
 - `charts[].type` **must match** the Chart.js `type:` / KPI markup you emit (`donut` → `doughnut`, `horizontal_bar` → `indexAxis:'y'`, `kpi` → `.kpi` cards).
 - Deliver a **full** chart: honest numbers from Source, Russian labels when Source is RU, legend/axes readable, palette from Intent.
 - A chart needs **at least two numbers**. One number is a `kpi` card. Do not emit a bar, line, area, ring, or scatter that has a single point — that draws as a dash in an empty frame and is dropped.

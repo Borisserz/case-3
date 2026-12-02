@@ -291,7 +291,7 @@ function mediaKind(id: string): DeckMediaKind {
 
 function mediaLabel(kind: DeckMediaKind): string {
   if (kind === "chart") return "Изменить график";
-  if (kind === "diagram") return "Изменить схему";
+  if (kind === "diagram") return "Схема";
   return "Изменить фото";
 }
 
@@ -333,7 +333,8 @@ function MediaSlot({
   }, [diagramMermaid, mediaId]);
   const effectiveId = mediaId || "usr_01";
   const kind = mediaKind(effectiveId);
-  const clickable = Boolean(editing && onMediaClick);
+  // Diagram code/visual editors removed — only charts and photos open edit sheets.
+  const clickable = Boolean(editing && onMediaClick && kind !== "diagram");
   const className = `deck-cv-media${hero ? " deck-cv-media-hero" : ""}${
     clickable ? " is-editable" : ""
   }${open ? " is-open" : ""}`;

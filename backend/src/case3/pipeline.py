@@ -1482,6 +1482,11 @@ def run_pipeline(
             BUS.publish(run_id, answer)
         else:
             report = chat_report_block(root, prior, turn_text)
+            vision_images = None
+            if user_figs:
+                from case3.user_photos import user_photos_to_vision_images
+
+                vision_images = user_photos_to_vision_images(user_figs) or None
             BUS.start(run_id)
             answer = try_chat_answer(
                 grounded_source,
@@ -1490,6 +1495,7 @@ def run_pipeline(
                 context_block=context_block,
                 on_delta=lambda piece: BUS.publish(run_id, piece),
                 on_replace=lambda full: BUS.replace(run_id, full),
+                images=vision_images,
             )
             explicit_chart = (
                 route_chart
@@ -1567,6 +1573,9 @@ def run_pipeline(
                     answer = answer.rstrip() + "\n\nГрафик не собрался."
             if wants_diag:
                 bump("charts", "рисую схему…")
+                route_dtype = None
+                if has_typed_route and isinstance(route_plan, dict):
+                    route_dtype = route_plan.get("diagram_type")
                 diagrams, diagram_status = generate_chat_diagram(
                     grounded_source,
                     intent or user_text,
@@ -1575,6 +1584,7 @@ def run_pipeline(
                     extra_context=answer,
                     previous_diagram=prev_diagram,
                     context_block=context_block,
+                    preferred_type=str(route_dtype) if route_dtype else None,
                 )
                 media_status.update(diagram_status)
                 if diagrams:
@@ -1917,6 +1927,9 @@ def run_pipeline(
             if dry_run:
                 diagrams = []
             else:
+                route_dtype = None
+                if isinstance(meta.get("route_plan"), dict):
+                    route_dtype = meta["route_plan"].get("diagram_type")
                 try:
                     diagrams = complete_diagrams(
                         intent=intent,
@@ -1926,6 +1939,7 @@ def run_pipeline(
                         palette=pal,
                         cancel_check=lambda: raise_if_cancelled(out),
                         gcp_block=build_gcp_block,
+                        preferred_type=str(route_dtype) if route_dtype else None,
                     )
                 except InsufficientDataError as exc:
                     return _handle_insufficient_data(exc.message)

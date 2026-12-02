@@ -31,6 +31,6 @@ Return ONLY valid JSON inside a ```json ``` code fence — no LaTeX, no markdown
    - Never use purple / violet / neon colors. Soft editorial only.
 4. **Factual grounding**: If new facts, roles, or conditions are added, align them with the provided Source / Intent context.
 5. **No markdown fences inside the mermaid string**: `mermaid` must be a plain newline-separated string.
-6. **Valid Mermaid syntax**: First line must start with `flowchart TD` or `flowchart LR` (matching the existing diagram type). Edges must be valid (`-->`, `-->|label|`).
+6. **Valid Mermaid syntax**: First line must match `diagram.type` (`flowchart TD/LR`, `sequenceDiagram`, `mindmap`, `timeline`, `stateDiagram` / `stateDiagram-v2`). When the user asks to change the type (процесс / диалог / карта / таймлайн / состояния), switch `type` and rewrite Mermaid for that type — a full redraw is OK.
 
 {{DIAGRAM_COLOR_TABLE}}

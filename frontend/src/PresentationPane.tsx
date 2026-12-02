@@ -1,7 +1,7 @@
 /** Liber deck viewer: Julius-like live twin + filmstrip + fullscreen. */
 
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ChartEditSheet,
   type ChartEditRequest,
@@ -35,11 +35,6 @@ import {
   numberChangeFromEditError,
 } from "./domain/chartTypeFit";
 import { IconUndo, IconRedo } from "./icons";
-const DiagramVisualEditor = lazy(() =>
-  import("./DiagramVisualEditor").then((m) => ({
-    default: m.DiagramVisualEditor,
-  })),
-);
 import { DiagramFullscreen, type DiagramInfo } from "./DiagramFullscreen";
 import type { DiagramResult } from "./domain/liberTypes";
 import { PresentationFullscreen } from "./PresentationFullscreen";
@@ -181,7 +176,6 @@ export function PresentationPane({
     null,
   );
   const [diagrams, setDiagrams] = useState<DiagramResult[]>(diagramsProp ?? []);
-  const [diagramError, setDiagramError] = useState<string | null>(null);
   const [mediaVersion, setMediaVersion] = useState(0);
   const [chartIndex, setChartIndex] = useState<
     Record<string, { type?: string; palette?: string; style_user?: boolean }>
@@ -735,6 +729,8 @@ export function PresentationPane({
   }, [openMediaId]);
 
   const onMediaClick = useCallback((id: string, kind: DeckMediaKind) => {
+    // Diagram visual/code editors are removed — charts and photos only.
+    if (kind === "diagram") return;
     setOpenMediaId(id);
     setOpenMediaKind(kind);
     setImageUploadError(null);
@@ -920,72 +916,6 @@ export function PresentationPane({
       }
     },
     [closeMediaSheet, onEditHistory, openMediaId, refreshSlidesNow, runId],
-  );
-
-  const openDiagram = diagrams.find((d) => d.id === openMediaId) || null;
-
-  useEffect(() => {
-    if (openMediaKind !== "diagram" || !openMediaId || openDiagram) return;
-    let cancelled = false;
-    void fetch(`/api/runs/${encodeURIComponent(runId)}/status`)
-      .then((r) => r.json())
-      .then((body: { diagrams?: DiagramResult[] }) => {
-        if (cancelled || !Array.isArray(body.diagrams)) return;
-        setDiagrams(body.diagrams);
-      })
-      .catch(() => {
-        if (!cancelled) setDiagramError("Не удалось открыть схему");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [openDiagram, openMediaId, openMediaKind, runId]);
-
-  const saveDiagram = useCallback(
-    async (mermaid: string, title: string) => {
-      if (!openMediaId) return;
-      setSaving(true);
-      setDiagramError(null);
-      setSaveError(null);
-      try {
-        const res = await fetch(
-          `/api/runs/${encodeURIComponent(runId)}/diagrams/${encodeURIComponent(openMediaId)}/edit`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ mermaid, title }),
-          },
-        );
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          throw new Error(
-            typeof data.detail === "string" ? data.detail : `edit ${res.status}`,
-          );
-        }
-        if (data.diagram && typeof data.diagram === "object") {
-          const saved = data.diagram as DiagramResult;
-          setDiagrams((prev) => {
-            const rest = prev.filter((d) => d.id !== saved.id);
-            return [...rest, saved];
-          });
-        }
-        if (data.undo) {
-          onEditHistory?.(
-            parseEditHistory(
-              data.undo as Parameters<typeof parseEditHistory>[0],
-            ),
-          );
-        }
-        dirtyRef.current = true;
-        markDirty();
-        closeMediaSheet();
-      } catch (err) {
-        setDiagramError(err instanceof Error ? err.message : String(err));
-      } finally {
-        setSaving(false);
-      }
-    },
-    [closeMediaSheet, markDirty, onEditHistory, openMediaId, runId],
   );
 
   const structureOp = useCallback(
@@ -1858,31 +1788,6 @@ export function PresentationPane({
             onSubmit={(req) => void submitChart(req)}
           />
         </div>
-      ) : null}
-      {editing &&
-      view === "slide" &&
-      openMediaId &&
-      openMediaKind === "diagram" &&
-      !openDiagram ? (
-        <p className="presentation-media-wait">Открываю схему…</p>
-      ) : null}
-      {editing &&
-      view === "slide" &&
-      openMediaId &&
-      openMediaKind === "diagram" &&
-      openDiagram ? (
-        <Suspense fallback={null}>
-          <DiagramVisualEditor
-            open
-            diagramId={openDiagram.id}
-            title={openDiagram.title}
-            mermaid={openDiagram.mermaid}
-            busy={saving}
-            error={diagramError}
-            onCancel={closeMediaSheet}
-            onSave={(mermaid, title) => void saveDiagram(mermaid, title)}
-          />
-        </Suspense>
       ) : null}
       {editing &&
       view === "slide" &&

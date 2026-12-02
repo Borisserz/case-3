@@ -814,6 +814,7 @@ class LLMClient:
         user_text: str,
         reasoning: str | None = None,
         max_tokens: int | None = None,
+        images: list[tuple[str, str]] | None = None,
     ) -> Iterator[str]:
         """Yield content deltas from an OpenAI-compatible SSE chat completion."""
         r = reasoning or self.config.reasoning
@@ -829,6 +830,7 @@ class LLMClient:
             max_tokens=tok,
             base_url=self.config.base_url,
             stream=True,
+            images=images,
         )
         attempt = 0
         yielded = 0

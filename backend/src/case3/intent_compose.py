@@ -77,17 +77,22 @@ def build_intent_from_ui(
     if forbid_charts or max_charts <= 0:
         req.append("- без HTML-графиков (charts: []; Chart.js) — это не про Mermaid-схемы")
     else:
+        target = min(int(max_charts), 4) if max_charts >= 4 else int(max_charts)
         req.append(
-            f"- не больше {max_charts} HTML-графиков (Chart.js); 0 OK если чисел мало; "
-            "если в Source есть числа/даты/доли — сделай полезные диаграммы, "
-            "не раздувай charts ради квоты"
+            f"- потолок {max_charts} HTML-графиков (Chart.js), без жёсткой квоты. "
+            "Если в Source реально есть таблица / сравнимый ряд / доли / динамика — "
+            f"сделай около {target} (до потолка) разных series-графиков "
+            "(bar / grouped_bar / line / donut / horizontal_bar) с ≥2 точками; "
+            "не выдумывай числа. Не останавливайся на одном KPI. "
+            "KPI-карточка — максимум одна. Если сравнимых рядов нет — charts можно меньше или []"
         )
         req.append(
             f"- JSON charts[].type — только: {_CHART_TYPE_LIST} "
             "(pie→donut, столбцы→bar, тренд→line, топ-N→horizontal_bar, KPI→kpi)"
         )
         req.append(
-            "- при 2+ графиках — РАЗНЫЕ типы (например line+donut или bar+horizontal_bar)"
+            "- при 2+ графиках — РАЗНЫЕ типы (например line+donut или bar+horizontal_bar); "
+            "слоты %CASE3_CHART:id% рядом с разделами, не пустые секции «под график»"
         )
         req.extend(intent_palette_lines(palette, chart_style))
         req.append(

@@ -630,15 +630,16 @@ def edit_chart_in_run(
     }
 
 
-def paint_hue_charts_in_run(
+def _paint_charts_in_run(
     out_dir: Path,
-    hue: str,
     *,
+    paint_html,
+    target: str,
     chart_type: str = "",
     formats: set[str] | None = None,
+    extra_fields: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Recolor existing charts to a named hue. Numbers and labels stay. No model call."""
-    from case3.chart_style import paint_hue_on_html
+    """Shared recolor path: mutate chart HTML, re-render PNGs, optional doc rebuild."""
     from case3.charts import render_charts_batch
     from case3.slides_chart_data import attach_series_ir_to_charts
 
@@ -656,7 +657,7 @@ def paint_hue_charts_in_run(
 
     from case3.run_undo import capture_before_edit, undo_meta
 
-    capture_before_edit(out_dir, kind="batch_recolor", target=hue)
+    capture_before_edit(out_dir, kind="batch_recolor", target=target)
     figs_dir = out_dir / "figures"
     figs_dir.mkdir(parents=True, exist_ok=True)
     work_root = out_dir / "chart_recolor_work"
@@ -674,14 +675,15 @@ def paint_hue_charts_in_run(
         if want and want != current:
             chart = apply_type_to_chart(dict(chart), want)
             html = str(chart.get("html") or html)
-        new_html = paint_hue_on_html(html, hue)
+        new_html = paint_html(html)
         if not new_html:
             continue
         if str(chart.get("type") or "") == "donut" or "doughnut" in new_html.lower():
             new_html = enhance_donut_html(new_html)
         chart["html"] = new_html
         chart["style_user"] = True
-        chart["hue"] = hue
+        if extra_fields:
+            chart.update(extra_fields)
         charts[index] = chart
         png_path = figs_dir / f"{cid}.png"
         from case3.chat_memory import freeze_figure_file
@@ -723,12 +725,58 @@ def paint_hue_charts_in_run(
     refresh_deck_from_ir(out_dir)
     return {
         "ok": True,
-        "hue": hue,
         "charts_recolored": len(painted_paths) or painted,
         "media_status": dict(meta.get("media_status") or {}),
         "artifacts": {k: str(p) for k, p in (artifacts or {}).items()},
         "undo": undo_meta(out_dir),
     }
+
+
+def paint_hue_charts_in_run(
+    out_dir: Path,
+    hue: str,
+    *,
+    chart_type: str = "",
+    formats: set[str] | None = None,
+) -> dict[str, Any]:
+    """Recolor existing charts to a named hue. Numbers and labels stay. No model call."""
+    from case3.chart_style import paint_hue_on_html
+
+    result = _paint_charts_in_run(
+        out_dir,
+        paint_html=lambda html: paint_hue_on_html(html, hue),
+        target=hue,
+        chart_type=chart_type,
+        formats=formats,
+        extra_fields={"hue": hue},
+    )
+    result["hue"] = hue
+    return result
+
+
+def paint_series_hues_charts_in_run(
+    out_dir: Path,
+    mapping: dict[str, str],
+    *,
+    chart_type: str = "",
+    formats: set[str] | None = None,
+) -> dict[str, Any]:
+    """Recolor datasets by series name → hue. Unmatched series stay. No model call."""
+    from case3.chart_style import paint_series_hues_on_html
+
+    if not mapping:
+        raise ChartEditError("укажите цвет для серии, например «факт красный, план зелёный»")
+    target = ",".join(f"{k}={v}" for k, v in mapping.items())
+    result = _paint_charts_in_run(
+        out_dir,
+        paint_html=lambda html: paint_series_hues_on_html(html, mapping),
+        target=target[:80],
+        chart_type=chart_type,
+        formats=formats,
+        extra_fields={"series_hues": dict(mapping)},
+    )
+    result["series_hues"] = dict(mapping)
+    return result
 
 
 def fade_charts_in_run(

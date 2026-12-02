@@ -338,7 +338,7 @@ def _apply_packet_target(
         tweaked = replace(act, section=section)
     elif _MEDIA_LOCATOR.fullmatch(locator):
         tweaks = {}
-        if act.op in {"retype_chart", "recolor_hue"}:
+        if act.op in {"retype_chart", "recolor_hue", "recolor_series"}:
             tweaks["chart_at"] = max(int(getattr(edit_act, "chart_at", 0) or 0), 1)
         if act.op in {"caption", "edit_photo"} and not str(act.section or "").strip():
             tweaks["section"] = locator
@@ -600,6 +600,7 @@ def try_chat_revise(
         "retype_chart",
         "recolor_charts",
         "recolor_hue",
+        "recolor_series",
         "fade_chart",
         "filter_chart",
         "restyle_chart",
@@ -656,6 +657,7 @@ def try_chat_revise(
             "retype_chart",
             "recolor_charts",
             "recolor_hue",
+            "recolor_series",
             "fade_chart",
             "filter_chart",
             "restyle_chart",
@@ -684,6 +686,8 @@ def try_chat_revise(
         say = _recolor_charts(work_dir, act.palette) or say
     elif act.op == "recolor_hue" and act.palette:
         say = _recolor_hue(work_dir, act.palette, act.chart) or say
+    elif act.op == "recolor_series" and act.series_hues:
+        say = _recolor_series(work_dir, dict(act.series_hues), act.chart) or say
     elif act.op == "fade_chart":
         say = _fade_charts(work_dir, text) or say
     elif act.op == "rewrite":
@@ -770,6 +774,7 @@ def try_chat_revise(
         "retype_chart",
         "recolor_charts",
         "recolor_hue",
+        "recolor_series",
         "fade_chart",
         "restyle_chart",
         "filter_chart",
@@ -2739,6 +2744,24 @@ def _recolor_hue(out_dir: Path, hue: str, chart_type: str = "") -> str:
     if formats:
         return f"Перекрасил график в {label}. Числа те же. PDF и DOCX тоже."
     return f"Перекрасил график в {label}. Числа те же."
+
+
+def _recolor_series(
+    out_dir: Path, mapping: dict[str, str], chart_type: str = ""
+) -> str:
+    from case3.chart_edit import ChartEditError, paint_series_hues_charts_in_run
+    from case3.chart_style import HUE_SAY
+
+    formats = {"pdf", "docx"} if any(out_dir.glob("*.tex")) else set()
+    try:
+        paint_series_hues_charts_in_run(
+            out_dir, mapping, chart_type=chart_type, formats=formats
+        )
+    except ChartEditError as exc:
+        return _friendly_chart_edit_error(exc)
+    bits = [f"«{name}» в {HUE_SAY.get(hue, hue)}" for name, hue in mapping.items()]
+    note = " PDF и DOCX тоже." if formats else ""
+    return "Перекрасил " + ", ".join(bits) + f". Числа те же.{note}"
 
 
 def _recolor_charts(out_dir: Path, palette: str) -> str:

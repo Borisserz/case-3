@@ -24,9 +24,9 @@ Return **only** one JSON fence — no LaTeX, no commentary.
 4. **Annotated flow (short):** KPI on nodes as `["Заявка<br/>820"]` — title ≤4 words, **no** role codes inside labels (SDR/SE/…). Edges: `|62%|` or `|нет бюджета · 95|`. Digits verbatim; ~1 metric/node; no full chart series. Simplify verbose drafts.
 5. When Source has branches («если / иначе», да/нет, согласование) → use `{ромб}` decision nodes and labeled edges.
 6. When Source has actors/roles → prefer `sequence` or swimlane-style flowchart with role nouns.
-7. When Source is hierarchy/topics → `mindmap`; time phases → `timeline`; states → `stateDiagram`.
+7. When Source is hierarchy/topics → `mindmap`; time phases → `timeline`; states → `stateDiagram`. Otherwise prefer flowchart.
 8. `type` whitelist: `flowchart` | `sequence` | `mindmap` | `timeline` | `stateDiagram`.
-9. First line of `mermaid` must match `type` (`flowchart TD/LR`, `sequenceDiagram`, `mindmap`, `timeline`, `stateDiagram-v2`). Join flowchart nodes with `-->`; a bare node list is invalid.
+9. First line of `mermaid` must match `type` (`flowchart TD/LR`, `sequenceDiagram`, `mindmap`, `timeline`, `stateDiagram-v2`). Join flowchart nodes with `-->`; a bare node list is invalid. Mindmap: one root at the shallowest indent; children deeper (`Тема` then `  Ветка`, never two topics on the same indent as the root).
 10. Node ids ASCII; Russian only inside `[]` / `()` / `{}` / participant aliases.
 11. Keep draft `id`s when possible. At most the budget given in the user message. Prefer **1 strong** diagram.
 12. `mermaid`: plain text, **no** ``` fences inside the string.

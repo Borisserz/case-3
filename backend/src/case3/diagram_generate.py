@@ -24,6 +24,30 @@ class _DiagramClient(Protocol):
     ) -> str: ...
 
 
+def _preferred_type_instruction(preferred_type: str | None) -> str:
+    from case3.diagram_types import DIAGRAM_TYPE_IDS, diagram_type_label
+
+    choice = (preferred_type or "").strip()
+    if not choice:
+        return ""
+    if choice == "auto":
+        return (
+            "\n\n## Тип схемы\n"
+            "Выбери один наилучший тип из whitelist "
+            "(flowchart / sequence / mindmap / timeline / stateDiagram) "
+            "под Source. Не спрашивай пользователя.\n"
+        )
+    if choice not in DIAGRAM_TYPE_IDS:
+        return ""
+    title = diagram_type_label(choice)
+    return (
+        "\n\n## Тип схемы (обязательно)\n"
+        f"Все элементы `diagrams[].type` = `{choice}` ({title}). "
+        "Первая строка каждого `mermaid` должна соответствовать этому типу. "
+        "Другой тип запрещён.\n"
+    )
+
+
 def diagram_prompts(
     *,
     intent: str | None,
@@ -31,6 +55,7 @@ def diagram_prompts(
     max_diagrams: int,
     palette: str,
     gcp_block: str | None = None,
+    preferred_type: str | None = None,
 ) -> tuple[str, str]:
     """System + user text. Source is clipped to ``DIAGRAM_SOURCE_LIMIT``."""
     from case3.diagram_edit import _load_generate_system
@@ -47,6 +72,7 @@ def diagram_prompts(
         "Return ONLY one ```json fence with a diagrams array "
         f"(1–{budget} Mermaid). No prose before the fence."
     )
+    user += _preferred_type_instruction(preferred_type)
     return system, user
 
 
@@ -89,14 +115,17 @@ def complete_diagrams(
     gcp_block: str | None = None,
     render_ok: Callable[[str], bool] | None = None,
     max_render_retries: int | None = None,
+    preferred_type: str | None = None,
 ) -> list[dict[str, Any]]:
     """Call ``client`` and parse diagrams; silently retry when Mermaid fails render check.
 
     May raise InsufficientDataError. After exhausting retries, returns the last draft
     (caller / UI may still surface a soft failure).
+    When ``preferred_type`` is a whitelist id, every returned diagram is forced to that type.
     """
     from case3.diagram_repair import parse_repair_response
     from case3.diagram_render import mermaid_syntax_ok
+    from case3.diagram_types import DIAGRAM_TYPE_IDS, force_diagrams_type
 
     system, user = diagram_prompts(
         intent=intent,
@@ -104,15 +133,23 @@ def complete_diagrams(
         max_diagrams=max_diagrams,
         palette=palette,
         gcp_block=gcp_block,
+        preferred_type=preferred_type,
     )
     check = render_ok or mermaid_syntax_ok
     retries = _resolve_render_retries(max_render_retries)
     budget = max(1, int(max_diagrams))
     last: list[dict[str, Any]] = []
+    force_id = (
+        preferred_type
+        if (preferred_type or "") in DIAGRAM_TYPE_IDS
+        else None
+    )
 
     for attempt in range(retries + 1):
         raw = client.complete(system=system, user_text=user, cancel_check=cancel_check)
         diagrams = parse_repair_response(raw or "", max_diagrams=budget)
+        if force_id and diagrams:
+            diagrams = force_diagrams_type(diagrams, force_id)
         last = diagrams
         if diagrams_pass_render(diagrams, check):
             if attempt:

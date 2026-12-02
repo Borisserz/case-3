@@ -1141,6 +1141,7 @@ def _append_route_projection(
             reason="",
             clarify_prompt=None,
             note=str(plan.get("note") or "") or None,
+            diagram_type=str(plan.get("diagram_type") or "") or None,
         )
         projection = format_route_projection(view, kind=kind)
     else:

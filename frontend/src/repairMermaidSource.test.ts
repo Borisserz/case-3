@@ -97,4 +97,16 @@ describe("repairMermaidSource", () => {
     assert.match(out, /B\["Склад"\]:::process/);
     assert.ok(!out.includes("]::start"));
   });
+
+  it("lifts flat mindmap siblings under the root (No parent could be found)", () => {
+    const raw = `mindmap
+  Поступления
+  НДС
+  Акциз`;
+    const out = repairMermaidSource(raw);
+    const lines = out.split("\n").filter((l) => l.trim());
+    assert.equal(lines[1], "  Поступления");
+    assert.match(lines[2] ?? "", /^\s{4}НДС$/);
+    assert.match(lines[3] ?? "", /^\s{4}Акциз$/);
+  });
 });

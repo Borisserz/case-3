@@ -1,19 +1,11 @@
-/** Diagram body: premium Mermaid frame + legend + edit/PNG. */
+/** Diagram body: premium Mermaid frame + legend + download (no code/visual editor). */
 
-import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   DiagramFullscreen,
   type DiagramInfo,
 } from "./DiagramFullscreen";
 import { DiagramZoomView } from "./DiagramZoomView";
-import { DiagramCodeModal } from "./DiagramCodeModal";
-
-const DiagramVisualEditor = lazy(() =>
-  import("./DiagramVisualEditor").then((m) => ({
-    default: m.DiagramVisualEditor,
-  })),
-);
-import { isSupportedFlowchartSubset } from "./diagramIr";
 import { diagramTypeLabel } from "./diagramLabels";
 import { nodeIdsForRole, parseDiagramLegend } from "./diagramLegend";
 import {
@@ -42,7 +34,12 @@ async function readApiJson(res: Response): Promise<{
   try {
     const data = JSON.parse(text) as unknown;
     return data && typeof data === "object"
-      ? (data as { detail?: unknown; error?: unknown; diagrams?: unknown; undo?: unknown })
+      ? (data as {
+          detail?: unknown;
+          error?: unknown;
+          diagrams?: unknown;
+          undo?: unknown;
+        })
       : {};
   } catch {
     throw new Error("Не удалось обновить схему");
@@ -78,14 +75,9 @@ export function DiagramPane({
   const paneSvgRef = useRef<SVGSVGElement | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [editOpen, setEditOpen] = useState(false);
-  const [codeOpen, setCodeOpen] = useState(false);
-  const [focusNodeId, setFocusNodeId] = useState<string | null>(null);
-  const [editBusy, setEditBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [activeRole, setActiveRole] = useState<string | null>(null);
   const mermaidSrc = diagram?.mermaid || "";
-  const visualOk = isSupportedFlowchartSubset(mermaidSrc);
 
   const legend = useMemo(
     () => parseDiagramLegend(mermaidSrc),
@@ -101,15 +93,6 @@ export function DiagramPane({
   const onPaneSvg = useCallback((el: SVGSVGElement | null) => {
     paneSvgRef.current = el;
   }, []);
-
-  const openEditor = useCallback(
-    (nodeId?: string | null) => {
-      setFocusNodeId(nodeId || null);
-      setEditOpen(true);
-      setErr(null);
-    },
-    [],
-  );
 
   const doDownloadPng = useCallback(
     async (el: SVGSVGElement | null) => {
@@ -153,7 +136,6 @@ export function DiagramPane({
           setErr("Схема ещё не готова");
           return;
         }
-        // Fallback: server Playwright SVG
         const a = document.createElement("a");
         a.href = `/api/runs/${encodeURIComponent(runId)}/diagrams/${encodeURIComponent(diagram.id)}/svg`;
         a.download = slugDiagramFilename(diagram.title, diagram.id, "svg");
@@ -168,42 +150,6 @@ export function DiagramPane({
       }
     },
     [diagram, runId],
-  );
-
-  const doApplyEdit = useCallback(
-    async (mermaid: string, title: string) => {
-      if (!runId || !diagram) {
-        setErr("Сначала откройте сохранённый материал");
-        return;
-      }
-      setEditBusy(true);
-      setErr(null);
-      try {
-        const res = await fetch(
-          `/api/runs/${encodeURIComponent(runId)}/diagrams/${encodeURIComponent(diagram.id)}/edit`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ mermaid, title }),
-          },
-        );
-        const data = await readApiJson(res);
-        if (!res.ok) throw new Error(apiErrorText(data, res.statusText));
-        const next = Array.isArray(data.diagrams) ? data.diagrams : [];
-        onDiagramsUpdated?.(next, {
-          undo: data.undo ?? null,
-          toast: "Схема сохранена",
-        });
-        setEditOpen(false);
-        setCodeOpen(false);
-        setFocusNodeId(null);
-      } catch (e) {
-        setErr(e instanceof Error ? e.message : String(e));
-      } finally {
-        setEditBusy(false);
-      }
-    },
-    [diagram, onDiagramsUpdated, runId],
   );
 
   const doRegenerate = useCallback(async () => {
@@ -239,60 +185,22 @@ export function DiagramPane({
     }
   }, [onDiagramsUpdated, runId]);
 
-  const [copilotPrompt, setCopilotPrompt] = useState("");
-  const [copilotBusy, setCopilotBusy] = useState(false);
-
-  const doRefine = useCallback(async () => {
-    const text = copilotPrompt.trim();
-    if (!text || !runId || !diagram) return;
-    setCopilotBusy(true);
-    setErr(null);
-    try {
-      const res = await fetch(
-        `/api/runs/${encodeURIComponent(runId)}/diagrams/${encodeURIComponent(diagram.id)}/refine`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ instruction: text }),
-        },
-      );
-      const data = await readApiJson(res);
-      if (!res.ok) throw new Error(apiErrorText(data, res.statusText));
-      const next = Array.isArray(data.diagrams) ? data.diagrams : [];
-      if (!next.length) {
-        throw new Error("Модель не вернула обновлённую схему");
-      }
-      setCopilotPrompt("");
-      onDiagramsUpdated?.(next, {
-        undo: data.undo ?? null,
-        toast: "Изменения применены",
-      });
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
-    } finally {
-      setCopilotBusy(false);
-    }
-  }, [copilotPrompt, diagram, onDiagramsUpdated, runId]);
-
   if (emptyMode || !diagram) {
     return (
       <div className="diagram-pane is-premium is-empty">
         <header className="diagram-pane-hero">
           <div className="diagram-pane-hero-text">
             <p className="diagram-pane-eyebrow">Схема</p>
-            <h3 className="diagram-pane-title">Схема не собралась</h3>
-            <p className="diagram-pane-empty-hint muted">
-              Можно запросить новый вариант или отправить запрос снова.
-            </p>
+            <h3 className="diagram-pane-title">Схемы пока нет</h3>
           </div>
           <div className="diagram-pane-actions">
             <button
               type="button"
-              className="btn primary diagram-pane-png"
+              className="btn primary"
               disabled={busy || !runId}
               onClick={() => void doRegenerate()}
             >
-              {busy ? "…" : "Ещё вариант"}
+              {busy ? "…" : "Собрать схему"}
             </button>
           </div>
         </header>
@@ -320,11 +228,6 @@ export function DiagramPane({
                 setActiveRole(null);
                 onSelectSibling(d.id);
               }}
-              onDoubleClick={() => {
-                onSelectSibling(d.id);
-                openEditor(null);
-              }}
-              title="Двойной клик — открыть редактор"
             >
               {d.title || d.id}
             </button>
@@ -348,42 +251,6 @@ export function DiagramPane({
             onClick={() => void doRegenerate()}
           >
             {busy ? "…" : "Ещё вариант"}
-          </button>
-          {visualOk ? (
-            <button
-              type="button"
-              className="btn ghost"
-              disabled={busy}
-              title="Визуальный редактор блок-схемы"
-              onClick={() => openEditor(null)}
-            >
-              Изменить
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn ghost"
-              disabled={busy}
-              title="Редактировать код схемы"
-              onClick={() => {
-                setCodeOpen(true);
-                setErr(null);
-              }}
-            >
-              Изменить
-            </button>
-          )}
-          <button
-            type="button"
-            className="btn ghost"
-            disabled={busy}
-            title="Редактировать код схемы"
-            onClick={() => {
-              setCodeOpen(true);
-              setErr(null);
-            }}
-          >
-            Код
           </button>
           <button
             type="button"
@@ -411,45 +278,6 @@ export function DiagramPane({
         </div>
       </header>
 
-      <form
-        className="diagram-copilot-bar"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void doRefine();
-        }}
-      >
-        <div className="diagram-copilot-input-wrap">
-          <svg
-            className="diagram-copilot-icon"
-            viewBox="0 0 16 16"
-            width="13"
-            height="13"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            aria-hidden
-          >
-            <path d="M8 1v3M8 12v3M1 8h3M12 8h3M3.05 3.05l2.12 2.12M10.83 10.83l2.12 2.12M3.05 12.95l2.12-2.12M10.83 5.17l2.12-2.12" />
-          </svg>
-          <input
-            type="text"
-            className="diagram-copilot-input"
-            value={copilotPrompt}
-            onChange={(e) => setCopilotPrompt(e.target.value)}
-            placeholder="Напишите, что изменить"
-            disabled={copilotBusy || busy}
-          />
-        </div>
-        <button
-          type="submit"
-          className="btn ghost diagram-copilot-btn"
-          disabled={copilotBusy || busy || !copilotPrompt.trim()}
-          title="Отправить изменения"
-        >
-          {copilotBusy ? "Идёт редактирование…" : "Отправить изменения"}
-        </button>
-      </form>
-
       {err ? (
         <p className="diagram-pane-err" role="alert">
           {err}
@@ -457,16 +285,12 @@ export function DiagramPane({
       ) : null}
 
       <div className="diagram-pane-canvas">
-        <p className="diagram-pane-canvas-hint">
-          Двойной клик по блоку — редактор · клик по легенде — подсветка роли
-        </p>
         <DiagramZoomView
           source={mermaidSrc}
           onSvgReady={onPaneSvg}
           className="is-premium is-centered"
           fitViewport
           highlightNodeIds={highlightNodeIds}
-          onNodeDblClick={(id) => openEditor(id)}
         />
       </div>
 
@@ -506,42 +330,6 @@ export function DiagramPane({
         <DiagramFullscreen
           diagram={diagram}
           onClose={() => setFullscreen(false)}
-        />
-      ) : null}
-
-      {visualOk && editOpen ? (
-        <Suspense fallback={null}>
-          <DiagramVisualEditor
-            open={editOpen}
-            diagramId={diagram.id}
-            title={diagram.title}
-            mermaid={diagram.mermaid}
-            busy={editBusy}
-            error={err}
-            focusNodeId={focusNodeId}
-            onCancel={() => {
-              setEditOpen(false);
-              setFocusNodeId(null);
-              setErr(null);
-            }}
-            onSave={(m, t) => void doApplyEdit(m, t)}
-          />
-        </Suspense>
-      ) : null}
-
-      {codeOpen && diagram ? (
-        <DiagramCodeModal
-          open={codeOpen}
-          diagramId={diagram.id}
-          title={diagram.title}
-          mermaid={diagram.mermaid}
-          busy={editBusy}
-          error={err}
-          onCancel={() => {
-            setCodeOpen(false);
-            setErr(null);
-          }}
-          onSave={(m, t) => void doApplyEdit(m, t)}
         />
       ) : null}
     </div>

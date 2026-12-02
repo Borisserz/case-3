@@ -104,7 +104,7 @@ export default function App() {
       return "atelier";
     }
   });
-  const [maxCharts, setMaxCharts] = useState(2);
+  const [maxCharts, setMaxCharts] = useState(5);
   const [maxDiagrams, setMaxDiagrams] = useState(5);
   const [maxDiagramsCap, setMaxDiagramsCap] = useState(5);
   const [maxImages, setMaxImages] = useState(2);

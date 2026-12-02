@@ -1,8 +1,8 @@
 # When to add charts / figures
 
-`{{MAX_CHARTS}}` / `{{MAX_IMAGES}}` / `{{MAX_DIAGRAMS}}` are **ceilings**. Do **not** invent numbers to fill the budget.
-But if the chart ceiling is **≥ 1** and Source **has usable numbers**, you **should** add charts — **aim for up to {{MAX_CHARTS}}** (UI/env budget), not a soft 1–2. Prefer **variety of types** when adding 2+.
-**Token priority:** finish `charts` + `diagrams` in JSON before spending the rest of the budget on `figures`. Shorten prose / fewer photos rather than under-shooting the chart budget.
+`{{MAX_CHARTS}}` / `{{MAX_IMAGES}}` / `{{MAX_DIAGRAMS}}` are **ceilings**, not a hard quota. Do **not** invent numbers to fill the budget.
+But if the ceiling is **≥ 1** and Source **really has** comparable numbers/tables, add charts — typically **about 4** when the budget allows (up to {{MAX_CHARTS}}), not a lone KPI strip. Prefer **variety of series types** (`bar` / `grouped_bar` / `line` / `donut` / `horizontal_bar`). At most **one** `kpi`. If there is nothing comparable to plot → fewer charts or `"charts": []` is fine.
+**Token priority:** finish full Chart.js `charts` (series HTML first) + `diagrams` in JSON before long prose or `figures`. Never leave empty «график сюда» sections without a `%CASE3_CHART:id%` slot.
 
 ## Charts — add when **all** hold
 

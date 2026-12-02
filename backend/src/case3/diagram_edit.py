@@ -81,8 +81,8 @@ def _sync_diagram_slide(out_dir: Path, diagram_id: str, title: str) -> None:
             continue
         if str(slide.get("media_id") or "") != diagram_id:
             continue
-        slide["title"] = label[:80]
-        slide["caption"] = label[:120]
+        slide["title"] = label[:160]
+        slide["caption"] = label[:320]
         changed = True
     if changed:
         path.write_text(
@@ -414,6 +414,13 @@ def refine_diagram_in_run(
         "diagram_refine",
         DIAGRAM_COLOR_TABLE=format_diagram_color_prompt(palette),
     )
+    from case3.diagram_types import (
+        DIAGRAM_TYPE_IDS,
+        diagram_type_label,
+        parse_diagram_type_choice,
+    )
+
+    forced_type = parse_diagram_type_choice(instr)
     user = (
         f"## User Instruction\n{instr}\n\n"
         f"## Current Diagram to Modify\n"
@@ -424,6 +431,27 @@ def refine_diagram_in_run(
         f"## Source Context\n{source[:10000] if source else '(none)'}\n\n"
         f"## Intent Context\n{intent if intent else '(none)'}\n"
     )
+    if forced_type and forced_type != "auto" and forced_type in DIAGRAM_TYPE_IDS:
+        user += (
+            "\n## Смена типа (обязательно)\n"
+            f"Перерисуй схему как `{forced_type}` "
+            f"({diagram_type_label(forced_type)}). "
+            f"`diagram.type` = `{forced_type}`. "
+            "Первая строка mermaid должна соответствовать новому типу. "
+            "Разрешено полностью сменить структуру узлов под новый тип "
+            "(это не дифференциальный микро-патч).\n"
+        )
+        if forced_type != "flowchart":
+            user += (
+                "Не копируй `classDef` / `:::role` из flowchart — "
+                f"для `{forced_type}` они не нужны и ломают рендер. "
+                "В mermaid-строке пиши обычные кавычки, без JSON-экранирования.\n"
+            )
+    elif forced_type == "auto":
+        user += (
+            "\n## Тип схемы\n"
+            "Выбери наилучший тип из whitelist под Source и перерисуй схему.\n"
+        )
 
     try:
         raw = client.complete(system=system, user_text=user)
@@ -435,6 +463,8 @@ def refine_diagram_in_run(
         raise DiagramEditError("модель не вернула валидную схему по инструкции")
 
     dtype = str(refined.get("type") or item.get("type") or "flowchart").strip() or "flowchart"
+    if forced_type and forced_type in DIAGRAM_TYPE_IDS:
+        dtype = forced_type
     try:
         clean = sanitize_mermaid(str(refined.get("mermaid") or ""))
     except DiagramError as exc:

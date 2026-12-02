@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import logging
+import os
 import re
 import tempfile
 from decimal import Decimal, InvalidOperation
@@ -28,8 +29,38 @@ log = logging.getLogger(__name__)
 
 MAX_PDF_BYTES = 20 * 1024 * 1024
 MAX_PNG_BYTES = 15 * 1024 * 1024
-MAX_TABLE_COLS = 64
-MAX_TABLE_ROWS = 500
+
+ENV_DASHBOARD_MAX_COLS = "CASE3_DASHBOARD_MAX_COLS"
+ENV_DASHBOARD_MAX_ROWS = "CASE3_DASHBOARD_MAX_ROWS"
+DEFAULT_TABLE_COLS = 64
+# 0 = keep every printed row (oversized chat prompts clip later in chat_turn).
+DEFAULT_TABLE_ROWS = 0
+COLS_HARD_MAX = 512
+ROWS_HARD_MAX = 1_000_000
+# Historical alias: default column cap when env is unset.
+MAX_TABLE_COLS = DEFAULT_TABLE_COLS
+
+
+def max_table_cols_from_env() -> int:
+    """``CASE3_DASHBOARD_MAX_COLS`` — default 64, clamp 1..512."""
+    raw = (os.environ.get(ENV_DASHBOARD_MAX_COLS) or str(DEFAULT_TABLE_COLS)).strip()
+    try:
+        n = int(raw)
+    except ValueError:
+        n = DEFAULT_TABLE_COLS
+    return max(1, min(n, COLS_HARD_MAX))
+
+
+def max_table_rows_from_env() -> int:
+    """``CASE3_DASHBOARD_MAX_ROWS`` — default 0 (unlimited), else clamp 1..1e6."""
+    raw = (os.environ.get(ENV_DASHBOARD_MAX_ROWS) or str(DEFAULT_TABLE_ROWS)).strip()
+    try:
+        n = int(raw)
+    except ValueError:
+        n = DEFAULT_TABLE_ROWS
+    if n <= 0:
+        return 0
+    return min(n, ROWS_HARD_MAX)
 
 _NUM = re.compile(r"\d")
 _UNIT_TAIL = r"(?:\s*(?:тыс\.?|млн\.?|млрд\.?|руб\.?|коп\.?|₽|\$|€|шт\.?|чел\.?|п\.?\s*п\.?|ед\.?))*"
@@ -254,10 +285,12 @@ def table_block(rows: list[list[object | None]]) -> tuple[str, str | None]:
                             cur[gc] = last_vals[gc]
                     filled_data.append(cur)
                 body = [body[0], *filled_data]
-    use_cols = min(orig_cols, MAX_TABLE_COLS)
-    use_rows = body[:MAX_TABLE_ROWS]
+    max_cols = max_table_cols_from_env()
+    max_rows = max_table_rows_from_env()
+    use_cols = min(orig_cols, max_cols)
+    use_rows = body if max_rows <= 0 else body[:max_rows]
     note = None
-    if orig_cols > MAX_TABLE_COLS or orig_rows > MAX_TABLE_ROWS:
+    if orig_cols > max_cols or (max_rows > 0 and orig_rows > max_rows):
         note = (
             f"Таблица обрезана: было {orig_cols}×{orig_rows}, "
             f"осталось {use_cols}×{len(use_rows)}."

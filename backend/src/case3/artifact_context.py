@@ -21,6 +21,7 @@ _CHART_OPS = frozenset(
         "retype_charts",
         "recolor_charts",
         "recolor_hue",
+        "recolor_series",
         "fade_chart",
         "filter_chart",
         "restyle_chart",

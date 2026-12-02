@@ -60,11 +60,12 @@ _NEG_CHART = re.compile(
     r"|только\s+текст\w*",
     re.IGNORECASE,
 )
+# Visualization / comparison intents only — NOT dashboard domain nouns
+# (факт/область/план/поступления). Those words are the data, not «нарисуй график».
 _AUTO_CHART_CUE = re.compile(
     r"\b("
     r"сравни\w*|динамик\w*|структур\w*|дол[яией]\w*|топ[-\s]?\d*|лидер\w*|отста\w*|"
-    r"рейтинг\w*|распределен\w*|разрез\w*|отклонен\w*|тренд\w*|итог\w*|показател\w*|"
-    r"област\w*|регион\w*|инспекц\w*|факт\w*|план\w*|выручк\w*|поступлен\w*"
+    r"рейтинг\w*|распределен\w*|разрез\w*|отклонен\w*|тренд\w*"
     r")\b",
     re.IGNORECASE,
 )
@@ -310,11 +311,33 @@ def should_auto_chat_chart(
     # «сравни / доли / динамика» — auto chart when numbers exist.
     if _AUTO_CHART_CUE.search(raw):
         return True
-    # «расскажи / опиши» alone must not chart a prose PDF (practice notes, TOC).
-    # Only when both the source and the answer already surface a numeric series.
+    # «расскажи / опиши / проанализируй» — only when both sides already show a series.
     if _ANALYZE.search(raw):
         return bool(source_has and answer_has)
+    # Attached dashboard/table Source: citing numbers in the reply is normal Q&A,
+    # not a request to redraw the same fact/plan bar every turn.
+    if source_has and _has_markdown_numeric_table(source_text):
+        return False
     return bool(answer_has)
+
+
+def _has_markdown_numeric_table(text: str | None) -> bool:
+    """True when Source already has a drawable markdown table (≥3 numeric rows)."""
+    raw = (text or "").strip()
+    if not raw:
+        return False
+    rows = 0
+    for line in raw.splitlines():
+        s = line.strip()
+        if not (s.startswith("|") and s.endswith("|")):
+            continue
+        if re.fullmatch(r"\|[\s:|-]+\|", s):
+            continue
+        if _DATA_NUM.search(s):
+            rows += 1
+            if rows >= 3:
+                return True
+    return False
 
 
 def wants_chat_diagram(text: str | None, *, has_prior_diagram: bool = False) -> bool:

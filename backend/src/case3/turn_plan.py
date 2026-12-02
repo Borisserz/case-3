@@ -12,6 +12,11 @@ from case3.chat_act import (
     parse_photo_edit,
     resolve_act,
 )
+from case3.diagram_types import (
+    diagram_type_clarify_prompt,
+    is_diagram_type_reply,
+    parse_diagram_type_choice,
+)
 from case3.turn_route import (
     _ANALYZE,
     _DIAGRAM,
@@ -68,6 +73,8 @@ class TurnPlan:
     reason: str
     clarify_prompt: str | None
     note: str | None
+    # flowchart|sequence|mindmap|timeline|stateDiagram|auto — unset when unknown
+    diagram_type: str | None = None
 
 
 def _normalize_mode_hint(mode_hint: str) -> str:
@@ -271,6 +278,39 @@ def plan_turn(
                 note=None,
             )
 
+    # Short answer after «какой тип схемы?»: «процесс» / «выбери сам».
+    if is_diagram_type_reply(raw) and not has_diagram:
+        dtype = parse_diagram_type_choice(raw)
+        if effective_hint == "diagram":
+            return TurnPlan(
+                route_version=ROUTE_VERSION,
+                kind="diagram",
+                steps=[TurnStep(kind="diagram")],
+                want_chat_chart=False,
+                want_chat_diagram=False,
+                build_media=_empty_build_media(),
+                edit_act=None,
+                mode_hint=hint,
+                reason="diagram_type_reply",
+                clarify_prompt=None,
+                note=None,
+                diagram_type=dtype,
+            )
+        return TurnPlan(
+            route_version=ROUTE_VERSION,
+            kind="chat",
+            steps=[TurnStep(kind="chat")],
+            want_chat_chart=False,
+            want_chat_diagram=True,
+            build_media=_empty_build_media(),
+            edit_act=None,
+            mode_hint=hint,
+            reason="diagram_type_reply",
+            clarify_prompt=None,
+            note=None,
+            diagram_type=dtype,
+        )
+
     if process_diagramma:
         kind, reason = "diagram", "process_diagramma"
     elif schema_in_chat:
@@ -315,6 +355,28 @@ def plan_turn(
         build_media["chart"] = True
     if kind == "report" and _diagram_embedded_in_report(raw):
         build_media["diagram"] = True
+
+    diagram_type = parse_diagram_type_choice(raw)
+    # Standalone schema (chat or diagram mode) without a type → ask in Russian.
+    if (
+        (want_chat_diagram or kind == "diagram")
+        and diagram_type is None
+        and kind not in {"report", "presentation"}
+    ):
+        return TurnPlan(
+            route_version=ROUTE_VERSION,
+            kind="clarify",
+            steps=[TurnStep(kind="clarify")],
+            want_chat_chart=False,
+            want_chat_diagram=False,
+            build_media=_empty_build_media(),
+            edit_act=None,
+            mode_hint=hint,
+            reason="diagram_type_clarify",
+            clarify_prompt=diagram_type_clarify_prompt(),
+            note=None,
+            diagram_type=None,
+        )
 
     if (
         kind == "presentation"
@@ -366,4 +428,5 @@ def plan_turn(
         reason=reason,
         clarify_prompt=clarify_prompt,
         note=note,
+        diagram_type=diagram_type if (want_chat_diagram or kind == "diagram") else None,
     )

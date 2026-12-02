@@ -200,15 +200,15 @@ export const SourceReadModal = memo(function SourceReadModal({
                 Скачать оригинал
               </button>
             )}
-            <button
-              type="button"
-              className="settings-modal-x"
-              onClick={onClose}
-              aria-label="Закрыть"
-            >
-              ×
-            </button>
           </div>
+          <button
+            type="button"
+            className="settings-modal-x"
+            onClick={onClose}
+            aria-label="Закрыть"
+          >
+            ×
+          </button>
         </header>
         <div className="settings-modal-body source-read-body">
           {docs.length > 1 ? (

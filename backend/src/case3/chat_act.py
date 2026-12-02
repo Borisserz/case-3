@@ -209,6 +209,7 @@ class ChatAct:
     chart_at: int = 0
     slot: int = 0
     items: tuple[str, ...] = ()
+    series_hues: tuple[tuple[str, str], ...] = ()  # (series, hue_key) for recolor_series
 
 
 def _norm(text: str) -> str:
@@ -259,6 +260,39 @@ def _hue_act(raw: str, hue: str) -> ChatAct:
         chart=chart_type_named(raw),
         say=f"Перекрашиваю график в {label}. Числа те же.",
     )
+
+
+def _series_hue_act(raw: str, mapping: dict[str, str]) -> ChatAct:
+    from case3.chart_style import HUE_SAY
+
+    pairs = tuple((str(k), str(v)) for k, v in mapping.items())
+    bits = [f"«{name}» в {HUE_SAY.get(hue, hue)}" for name, hue in pairs]
+    say = "Крашу " + ", ".join(bits) + ". Числа те же."
+    return ChatAct(
+        kind="revise",
+        op="recolor_series",
+        series_hues=pairs,
+        chart=chart_type_named(raw),
+        say=say,
+    )
+
+
+def series_hue_edit(text: str | None) -> dict[str, str]:
+    """Series→hue map when the user names colors per series (not whole-chart)."""
+    raw = _norm(text or "").strip()
+    if not raw or creates_new_picture(raw):
+        return {}
+    try:
+        from case3.turn_route import asks_for_generated_photo
+    except ImportError:
+        asks_for_generated_photo = None  # type: ignore[assignment]
+    if asks_for_generated_photo and asks_for_generated_photo(raw):
+        return {}
+    try:
+        from case3.chart_style import parse_series_hues
+    except ImportError:
+        return {}
+    return parse_series_hues(raw)
 
 
 def next_deck_pack(current: str) -> str:
@@ -1160,6 +1194,9 @@ def _photo_or_chart(raw: str, *, has_photo: bool, has_chart: bool) -> ChatAct | 
             say="Что изменить на фото? Напиши «на фото сделай небо темнее».",
         )
     if has_chart and not has_photo:
+        series = series_hue_edit(raw)
+        if series:
+            return _series_hue_act(raw, series)
         hue = hue_edit(raw)
         if hue:
             return _hue_act(raw, hue)
@@ -2291,7 +2328,16 @@ def resolve_act(
                 op="ask",
                 say="Что заменить в списке? Напиши «в списке замени кассу на выручку».",
             )
+        from case3.diagram_types import (
+            diagram_type_label,
+            is_diagram_type_reply,
+            parse_diagram_type_choice,
+        )
+
         diagram_edit = parse_diagram_edit(raw)
+        if diagram_edit is None and has_diagram and is_diagram_type_reply(raw):
+            # «карта» / «таймлайн» after an open scheme → change type
+            diagram_edit = raw.strip()
         if diagram_edit is None and has_diagram:
             diagram_edit = parse_diagram_tone(raw)
         if diagram_edit is None and has_diagram:
@@ -2308,11 +2354,20 @@ def resolve_act(
                     op="ask",
                     say="Что изменить на схеме? Напиши «на схеме убери кассу».",
                 )
+            say = "Меняю схему по твоей фразе. Новых чисел не добавлю."
+            choice = parse_diagram_type_choice(diagram_edit)
+            if choice and choice != "auto":
+                say = (
+                    f"Меняю схему на тип «{diagram_type_label(choice)}». "
+                    "Новых чисел не добавлю."
+                )
+            elif choice == "auto":
+                say = "Подберу тип схемы под данные и перерисую. Новых чисел не добавлю."
             return ChatAct(
                 kind="revise",
                 op="refine_diagram",
                 title=diagram_edit,
-                say="Меняю схему по твоей фразе. Новых чисел не добавлю.",
+                say=say,
             )
 
     chart_style = _chart_style_act(raw, question=question, has_chart=has_chart)
@@ -2516,6 +2571,9 @@ def resolve_act(
         )
 
     if not question and not _explicit_new_artifact(raw):
+        series = series_hue_edit(raw)
+        if series and has_chart:
+            return _series_hue_act(raw, series)
         hue = hue_edit(raw)
         if hue and (
             has_chart
