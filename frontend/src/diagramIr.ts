@@ -21,12 +21,21 @@ export type DiaEdge = {
   label?: string;
 };
 
+export type DiagramTypeId =
+  | "flowchart"
+  | "sequence"
+  | "mindmap"
+  | "timeline"
+  | "stateDiagram";
+
 export type DiagramIR = {
   id: string;
   title: string;
   direction: "TD" | "LR";
   nodes: DiaNode[];
   edges: DiaEdge[];
+  /** Mermaid family — drives visual-editor adapters. */
+  type?: DiagramTypeId;
   /** Optional classDef colors captured from source Mermaid. */
   colors?: Partial<Record<DiaKind, RoleColor>>;
 };

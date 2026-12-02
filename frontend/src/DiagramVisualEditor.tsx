@@ -1,4 +1,4 @@
-/** Manager-facing flowchart editor: React Flow canvas + inspector (no Mermaid). */
+/** Manager-facing diagram editor: React Flow canvas + inspector for all Mermaid types. */
 
 import {
   useCallback,
@@ -29,13 +29,18 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import {
+  kindOptionsForType,
+  parseDiagram,
+  serializeDiagram,
+} from "./diagramAdapters";
+import {
   DEFAULT_COLORS,
   diagramStructureEqual,
   type DiaKind,
   type DiagramIR,
-  parseMermaidFlowchart,
-  serializeMermaidFlowchart,
+  type DiagramTypeId,
 } from "./diagramIr";
+import { diagramTypeLabel } from "./diagramLabels";
 import { layoutPositions } from "./diagramLayout";
 import { useConfirm } from "./ConfirmModal";
 import { useFocusTrap } from "./useFocusTrap";
@@ -68,15 +73,6 @@ function isUserEdgeChange(chs: { type?: string }[]): boolean {
     (c) => c.type === "remove" || c.type === "add" || c.type === "replace",
   );
 }
-
-const KIND_OPTIONS: { id: DiaKind; label: string }[] = [
-  { id: "start", label: "Старт" },
-  { id: "process", label: "Процесс" },
-  { id: "decision", label: "Решение" },
-  { id: "ok", label: "Успех" },
-  { id: "warn", label: "Риск / возврат" },
-  { id: "data", label: "Данные" },
-];
 
 const HISTORY_MAX = 40;
 
@@ -166,7 +162,12 @@ function irToFlow(ir: DiagramIR): { nodes: Node[]; edges: Edge[] } {
 }
 
 function flowToIr(
-  meta: { id: string; title: string; direction: "TD" | "LR" },
+  meta: {
+    id: string;
+    title: string;
+    direction: "TD" | "LR";
+    type?: DiagramTypeId;
+  },
   nodes: Node[],
   edges: Edge[],
 ): DiagramIR {
@@ -174,6 +175,7 @@ function flowToIr(
     id: meta.id,
     title: meta.title,
     direction: meta.direction,
+    type: meta.type,
     nodes: nodes.map((n) => {
       const d = n.data as NodeData;
       return {
@@ -205,6 +207,8 @@ type Props = {
   diagramId: string;
   title: string;
   mermaid: string;
+  /** Backend / detected Mermaid family. */
+  diagramType?: string | null;
   busy?: boolean;
   error?: string | null;
   /** Select this node after open (e.g. dblclick from pane). */
@@ -246,6 +250,7 @@ function EditorInner({
   diagramId,
   title: initialTitle,
   mermaid,
+  diagramType = null,
   busy,
   error,
   focusNodeId = null,
@@ -258,20 +263,17 @@ function EditorInner({
   useFocusTrap(sheetRef, { active: open });
 
   const seed = useMemo(() => {
-    try {
-      const ir = parseMermaidFlowchart(mermaid, {
-        id: diagramId,
-        title: initialTitle,
-      });
-      return { ir, flow: irToFlow(ir), err: null as string | null };
-    } catch (e) {
-      return {
-        ir: null as DiagramIR | null,
-        flow: { nodes: [] as Node[], edges: [] as Edge[] },
-        err: e instanceof Error ? e.message : String(e),
-      };
-    }
-  }, [diagramId, initialTitle, mermaid]);
+    const { ir, warning } = parseDiagram(mermaid, {
+      id: diagramId,
+      title: initialTitle,
+      typeHint: diagramType,
+    });
+    return { ir, flow: irToFlow(ir), err: warning };
+  }, [diagramId, diagramType, initialTitle, mermaid]);
+
+  const diagramFamily: DiagramTypeId = seed.ir.type || "flowchart";
+  const kindOptions = kindOptionsForType(diagramFamily);
+  const isFlowchart = diagramFamily === "flowchart";
 
   const [title, setTitle] = useState(initialTitle);
   const [direction, setDirection] = useState<"TD" | "LR">(
@@ -415,7 +417,7 @@ function EditorInner({
 
   // Autosave draft
   useEffect(() => {
-    if (!open || !dirty || parseErr) return;
+    if (!open || !dirty) return;
     const t = window.setTimeout(() => {
       try {
         sessionStorage.setItem(
@@ -427,7 +429,7 @@ function EditorInner({
       }
     }, 400);
     return () => window.clearTimeout(t);
-  }, [open, dirty, parseErr, diagramId, takeSnap]);
+  }, [open, dirty, diagramId, takeSnap]);
 
   useEffect(() => {
     if (!open) return;
@@ -503,7 +505,7 @@ function EditorInner({
   const addBlock = (kind: DiaKind = "process") => {
     const id = nextId(nodes);
     const label =
-      KIND_OPTIONS.find((k) => k.id === kind)?.label.replace(" / возврат", "") ||
+      kindOptions.find((k) => k.id === kind)?.label.replace(" / возврат", "") ||
       "Новый блок";
     mutate(() => {
       setNodes((ns) => [
@@ -594,7 +596,11 @@ function EditorInner({
   const relayout = (dir: "TD" | "LR") => {
     mutate(() => {
       setDirection(dir);
-      const ir = flowToIr({ id: diagramId, title, direction: dir }, nodes, edges);
+      const ir = flowToIr(
+        { id: diagramId, title, direction: dir, type: diagramFamily },
+        nodes,
+        edges,
+      );
       const pos = layoutPositions(ir);
       setNodes((ns) =>
         ns.map((n) => ({
@@ -628,12 +634,17 @@ function EditorInner({
   };
 
   const save = () => {
-    const ir = flowToIr({ id: diagramId, title, direction }, nodes, edges);
+    const ir = flowToIr(
+      { id: diagramId, title, direction, type: diagramFamily },
+      nodes,
+      edges,
+    );
     ir.colors = savedColors;
     const titleOut = title.trim() || diagramId;
     // No-op: keep original Mermaid so Liber/Mermaid layout stays as generated.
     if (
       seed.ir &&
+      !parseErr &&
       diagramStructureEqual(ir, seed.ir) &&
       titleOut === (initialTitle || "").trim()
     ) {
@@ -642,7 +653,7 @@ function EditorInner({
       onSave(mermaid, titleOut);
       return;
     }
-    const out = serializeMermaidFlowchart(ir);
+    const out = serializeDiagram(ir);
     setDirty(false);
     clearDraft();
     onSave(out, titleOut);
@@ -690,7 +701,9 @@ function EditorInner({
       >
         <header className="diagram-visual-head">
           <div className="diagram-visual-head-text">
-            <p className="diagram-visual-eyebrow">Редактор схемы</p>
+            <p className="diagram-visual-eyebrow">
+              Редактор · {diagramTypeLabel(diagramFamily)}
+            </p>
             <input
               className="diagram-visual-title-input"
               value={title}
@@ -716,7 +729,7 @@ function EditorInner({
               type="button"
               className="btn primary diagram-pane-png"
               onClick={save}
-              disabled={busy || Boolean(parseErr) || nodes.length === 0}
+              disabled={busy || nodes.length === 0}
             >
               {busy ? "…" : "Сохранить"}
             </button>
@@ -733,8 +746,8 @@ function EditorInner({
         ) : null}
 
         {parseErr ? (
-          <p className="diagram-edit-err" role="alert">
-            {parseErr}. Правьте узлы вручную или откройте другую схему.
+          <p className="diagram-edit-err" role="status">
+            {parseErr}. Можно собрать узлы на холсте и сохранить.
           </p>
         ) : null}
         {error ? (
@@ -802,25 +815,31 @@ function EditorInner({
               <button
                 type="button"
                 className="btn ghost"
-                onClick={() => addBlock("process")}
+                onClick={() =>
+                  addBlock(kindOptions[0]?.id || "process")
+                }
               >
-                + Блок
+                + {kindOptions[0]?.label || "Блок"}
               </button>
-              <button
-                type="button"
-                className="btn ghost"
-                onClick={() => addBlock("decision")}
-              >
-                + Решение
-              </button>
-              <button
-                type="button"
-                className="btn ghost diagram-visual-fork"
-                onClick={addYesNoFork}
-                title="Ромб + да / нет"
-              >
-                Развилка да/нет
-              </button>
+              {kindOptions[1] ? (
+                <button
+                  type="button"
+                  className="btn ghost"
+                  onClick={() => addBlock(kindOptions[1].id)}
+                >
+                  + {kindOptions[1].label}
+                </button>
+              ) : null}
+              {isFlowchart ? (
+                <button
+                  type="button"
+                  className="btn ghost diagram-visual-fork"
+                  onClick={addYesNoFork}
+                  title="Ромб + да / нет"
+                >
+                  Развилка да/нет
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="btn danger"
@@ -889,27 +908,33 @@ function EditorInner({
               </span>
             </div>
             <div className="diagram-visual-flow">
-              {nodes.length === 0 && !parseErr ? (
+              {nodes.length === 0 ? (
                 <div className="diagram-visual-empty" aria-live="polite">
                   <p className="diagram-visual-empty-title">Пустая схема</p>
                   <p className="diagram-visual-empty-body">
-                    Добавьте решение или блок — или вставьте развилку «да/нет»
-                    одной кнопкой.
+                    Добавьте блок на холст
+                    {isFlowchart
+                      ? " — или вставьте развилку «да/нет» одной кнопкой."
+                      : "."}
                   </p>
                   <div className="diagram-visual-empty-actions">
-                    <button
-                      type="button"
-                      className="btn primary diagram-pane-png"
-                      onClick={addYesNoFork}
-                    >
-                      Развилка да/нет
-                    </button>
+                    {isFlowchart ? (
+                      <button
+                        type="button"
+                        className="btn primary diagram-pane-png"
+                        onClick={addYesNoFork}
+                      >
+                        Развилка да/нет
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       className="btn ghost"
-                      onClick={() => addBlock("start")}
+                      onClick={() =>
+                        addBlock(kindOptions[0]?.id || "process")
+                      }
                     >
-                      + Старт
+                      + {kindOptions[0]?.label || "Блок"}
                     </button>
                   </div>
                 </div>
@@ -998,7 +1023,7 @@ function EditorInner({
                       });
                     }}
                   >
-                    {KIND_OPTIONS.map((k) => (
+                    {kindOptions.map((k) => (
                       <option key={k.id} value={k.id}>
                         {k.label}
                       </option>
@@ -1010,7 +1035,7 @@ function EditorInner({
                   role="group"
                   aria-label="Роль блока"
                 >
-                  {KIND_OPTIONS.map((k) => (
+                  {kindOptions.map((k) => (
                     <button
                       key={k.id}
                       type="button"
@@ -1077,11 +1102,14 @@ function EditorInner({
               <>
                 <h4>Схема</h4>
                 <p className="diagram-visual-inspector-hint">
-                  Выберите блок или стрелку. Кнопка «Развилка да/нет» ставит
-                  ромб и две ветки за один клик.
+                  Тип: {diagramTypeLabel(diagramFamily)}. Выберите блок или
+                  стрелку
+                  {isFlowchart
+                    ? ". «Развилка да/нет» ставит ромб и две ветки."
+                    : "."}
                 </p>
                 <ul className="diagram-visual-legend">
-                  {KIND_OPTIONS.map((k) => (
+                  {kindOptions.map((k) => (
                     <li key={k.id}>
                       <span
                         className="diagram-legend-swatch"

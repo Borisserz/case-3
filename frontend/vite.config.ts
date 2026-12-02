@@ -1,11 +1,21 @@
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 const dayjsEsm = fileURLToPath(new URL("./node_modules/dayjs/esm/", import.meta.url));
+const root = fileURLToPath(new URL(".", import.meta.url));
 
 export default defineConfig({
   plugins: [react()],
+  build: {
+    rollupOptions: {
+      input: {
+        main: resolve(root, "index.html"),
+        diagramEditorQa: resolve(root, "diagram-editor-qa.html"),
+      },
+    },
+  },
   resolve: {
     alias: [
       // dayjs "main" is the UMD file. Mermaid is left unbundled (below), so the

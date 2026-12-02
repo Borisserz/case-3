@@ -1,6 +1,6 @@
-/** Diagram body: premium Mermaid frame + legend + download (no code/visual editor). */
+/** Diagram body: Mermaid frame + visual editor + legend + download. */
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
 import {
   DiagramFullscreen,
   type DiagramInfo,
@@ -13,6 +13,12 @@ import {
   downloadDiagramSvg,
   slugDiagramFilename,
 } from "./downloadDiagramPng";
+
+const DiagramVisualEditor = lazy(() =>
+  import("./DiagramVisualEditor").then((m) => ({
+    default: m.DiagramVisualEditor,
+  })),
+);
 
 function apiErrorText(
   data: { detail?: unknown; error?: unknown },
@@ -27,6 +33,7 @@ async function readApiJson(res: Response): Promise<{
   detail?: unknown;
   error?: unknown;
   diagrams?: unknown;
+  diagram?: unknown;
   undo?: unknown;
 }> {
   const text = await res.text();
@@ -38,6 +45,7 @@ async function readApiJson(res: Response): Promise<{
           detail?: unknown;
           error?: unknown;
           diagrams?: unknown;
+          diagram?: unknown;
           undo?: unknown;
         })
       : {};
@@ -74,6 +82,7 @@ export function DiagramPane({
 }: Props) {
   const paneSvgRef = useRef<SVGSVGElement | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [activeRole, setActiveRole] = useState<string | null>(null);
@@ -174,7 +183,7 @@ export function DiagramPane({
       if (!next.length) {
         throw new Error("Модель не вернула схему — попробуйте ещё раз");
       }
-      onDiagramsUpdated?.(next, {
+      onDiagramsUpdated?.(next as DiagramInfo[], {
         undo: data.undo ?? null,
         toast: "Новый вариант схемы",
       });
@@ -184,6 +193,52 @@ export function DiagramPane({
       setBusy(false);
     }
   }, [onDiagramsUpdated, runId]);
+
+  const saveDiagram = useCallback(
+    async (mermaid: string, title: string) => {
+      if (!runId || !diagram) return;
+      setBusy(true);
+      setErr(null);
+      try {
+        const res = await fetch(
+          `/api/runs/${encodeURIComponent(runId)}/diagrams/${encodeURIComponent(diagram.id)}/edit`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mermaid, title }),
+          },
+        );
+        const data = await readApiJson(res);
+        if (!res.ok) throw new Error(apiErrorText(data, res.statusText));
+        const saved =
+          data.diagram && typeof data.diagram === "object"
+            ? (data.diagram as DiagramInfo)
+            : null;
+        if (saved?.id) {
+          const list = Array.isArray(data.diagrams)
+            ? (data.diagrams as DiagramInfo[])
+            : siblings
+              ? siblings.map((d) => (d.id === saved.id ? { ...d, ...saved } : d))
+              : [saved];
+          onDiagramsUpdated?.(list, {
+            undo: data.undo ?? null,
+            toast: "Схема сохранена",
+          });
+        } else if (Array.isArray(data.diagrams)) {
+          onDiagramsUpdated?.(data.diagrams as DiagramInfo[], {
+            undo: data.undo ?? null,
+            toast: "Схема сохранена",
+          });
+        }
+        setEditorOpen(false);
+      } catch (e) {
+        setErr(e instanceof Error ? e.message : String(e));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [diagram, onDiagramsUpdated, runId, siblings],
+  );
 
   if (emptyMode || !diagram) {
     return (
@@ -247,6 +302,18 @@ export function DiagramPane({
             type="button"
             className="btn ghost"
             disabled={busy || !runId}
+            title="Редактировать блоки схемы"
+            onClick={() => {
+              setErr(null);
+              setEditorOpen(true);
+            }}
+          >
+            Изменить
+          </button>
+          <button
+            type="button"
+            className="btn ghost"
+            disabled={busy || !runId}
             title="Сгенерировать новый вариант схемы"
             onClick={() => void doRegenerate()}
           >
@@ -284,7 +351,16 @@ export function DiagramPane({
         </p>
       ) : null}
 
-      <div className="diagram-pane-canvas">
+      <div
+        className="diagram-pane-canvas"
+        onDoubleClick={() => {
+          if (!busy && runId) {
+            setErr(null);
+            setEditorOpen(true);
+          }
+        }}
+        title="Двойной клик — изменить"
+      >
         <DiagramZoomView
           source={mermaidSrc}
           onSvgReady={onPaneSvg}
@@ -331,6 +407,22 @@ export function DiagramPane({
           diagram={diagram}
           onClose={() => setFullscreen(false)}
         />
+      ) : null}
+
+      {editorOpen ? (
+        <Suspense fallback={null}>
+          <DiagramVisualEditor
+            open
+            diagramId={diagram.id}
+            title={diagram.title}
+            mermaid={diagram.mermaid}
+            diagramType={diagram.type}
+            busy={busy}
+            error={err}
+            onCancel={() => setEditorOpen(false)}
+            onSave={(mermaid, title) => void saveDiagram(mermaid, title)}
+          />
+        </Suspense>
       ) : null}
     </div>
   );
