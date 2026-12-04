@@ -195,9 +195,9 @@ export function reportThumb(result: RunResult): string | null {
 
 export function reportTitle(result: RunResult): string {
   const named = result.title?.trim();
-  if (named) return named;
+  if (named && !isProvisionalChatTitle(named)) return named;
   const t = result.preview?.title?.trim();
-  if (t) return t;
+  if (t && !isProvisionalChatTitle(t)) return t;
   const isRawStamp = /^source_[0-9]{8}T[0-9]{6}Z/i.test(result.run_id || "");
   const suffix = result.run_id && !isRawStamp ? ` · ${result.run_id}` : "";
   if (result.output_mode === "diagram" || result.diagrams?.length) {
@@ -207,12 +207,7 @@ export function reportTitle(result: RunResult): string {
     return `Презентация${suffix}`;
   }
   if (result.output_mode === "chat") {
-    const line = (result.chat_summary || "")
-      .split("\n")
-      .map((s) => s.trim())
-      .find((s) => s && !s.startsWith("|"));
-    const short = (line || "").replace(/\*\*/g, "").slice(0, 52).trim();
-    return short || "Ответ";
+    return PROVISIONAL_CHAT_TITLE;
   }
   return `Отчёт${suffix}`;
 }
@@ -270,13 +265,34 @@ export function slidesJobNeedsKick(result: {
   return true;
 }
 
-/** Provisional chat header while a run is in flight (Julius rename). */
+/** Shown until the model returns a real sidebar title. */
+export const PROVISIONAL_CHAT_TITLE = "Новый чат";
+
+const PROVISIONAL_CHAT_TITLES = new Set([
+  "новый чат",
+  "новый отчет",
+  "новый отчёт",
+  "новая схема",
+  "новая презентация",
+  "разбор",
+  "отчет",
+  "отчёт",
+  "схема",
+  "презентация",
+  "ответ",
+  "чат",
+]);
+
+export function isProvisionalChatTitle(title: string | null | undefined): boolean {
+  const t = (title || "").replace(/\s+/g, " ").trim().toLowerCase();
+  return !t || PROVISIONAL_CHAT_TITLES.has(t);
+}
+
+/** Provisional chat header while a run is in flight (until LLM title lands). */
 export function provisionalSessionTitle(
-  mode: "report" | "diagram" | "presentation" | null | undefined,
+  _mode?: "report" | "diagram" | "presentation" | null | undefined,
 ): string {
-  if (mode === "diagram") return "Новая схема";
-  if (mode === "presentation") return "Новая презентация";
-  return "Новый отчёт";
+  return PROVISIONAL_CHAT_TITLE;
 }
 
 /** Pipeline error that Liber can offer «Продолжить» for. */

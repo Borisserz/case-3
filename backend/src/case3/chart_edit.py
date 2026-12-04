@@ -437,6 +437,12 @@ def edit_chart_in_run(
     type_changed = bool(want_type) and want_type != current_type
     modes: list[str] = []
 
+    # KPI cards are delete-only in the desk — no type/palette/style retune.
+    if current_type == "kpi":
+        raise ChartEditError(
+            "KPI нельзя изменить — удалите карточку или оставьте как есть."
+        )
+
     new_html = html
     # KPI is HTML cards, not Chart.js — never ask the LLM for a <canvas> kpi.
     if want_type == "kpi":
@@ -638,8 +644,14 @@ def _paint_charts_in_run(
     chart_type: str = "",
     formats: set[str] | None = None,
     extra_fields: dict[str, Any] | None = None,
+    all_charts: bool = False,
+    chart_ids: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Shared recolor path: mutate chart HTML, re-render PNGs, optional doc rebuild."""
+    """Shared recolor path: mutate chart HTML, re-render PNGs, optional doc rebuild.
+
+    Default: last paint-able chart only (matches fade/restyle/retype). Pass
+    ``all_charts=True`` for «все графики …», or ``chart_ids`` for a named set.
+    """
     from case3.charts import render_charts_batch
     from case3.slides_chart_data import attach_series_ir_to_charts
 
@@ -666,7 +678,24 @@ def _paint_charts_in_run(
     painted_paths: dict[str, Path] = {}
     frozen_names: dict[str, str] = {}
     batch_items: list[tuple[str, dict[str, Any], Path, Path]] = []
+    want_set = {str(x).strip() for x in (chart_ids or []) if str(x).strip()}
+    paintable_idxs = [
+        i
+        for i, chart in enumerate(charts)
+        if str(chart.get("id") or "").strip() and str(chart.get("html") or "").strip()
+    ]
+    if want_set:
+        paintable_idxs = [
+            i
+            for i in paintable_idxs
+            if str(charts[i].get("id") or "").strip() in want_set
+        ]
+    elif not all_charts and paintable_idxs:
+        paintable_idxs = paintable_idxs[-1:]
+    want_idxs = set(paintable_idxs)
     for index, chart in enumerate(charts):
+        if index not in want_idxs:
+            continue
         cid = str(chart.get("id") or "").strip()
         html = str(chart.get("html") or "").strip()
         if not cid or not html:
@@ -738,6 +767,8 @@ def paint_hue_charts_in_run(
     *,
     chart_type: str = "",
     formats: set[str] | None = None,
+    all_charts: bool = False,
+    chart_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Recolor existing charts to a named hue. Numbers and labels stay. No model call."""
     from case3.chart_style import paint_hue_on_html
@@ -749,6 +780,8 @@ def paint_hue_charts_in_run(
         chart_type=chart_type,
         formats=formats,
         extra_fields={"hue": hue},
+        all_charts=all_charts,
+        chart_ids=chart_ids,
     )
     result["hue"] = hue
     return result
@@ -760,6 +793,8 @@ def paint_series_hues_charts_in_run(
     *,
     chart_type: str = "",
     formats: set[str] | None = None,
+    all_charts: bool = False,
+    chart_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Recolor datasets by series name → hue. Unmatched series stay. No model call."""
     from case3.chart_style import paint_series_hues_on_html
@@ -774,6 +809,8 @@ def paint_series_hues_charts_in_run(
         chart_type=chart_type,
         formats=formats,
         extra_fields={"series_hues": dict(mapping)},
+        all_charts=all_charts,
+        chart_ids=chart_ids,
     )
     result["series_hues"] = dict(mapping)
     return result
@@ -783,6 +820,7 @@ def fade_charts_in_run(
     out_dir: Path,
     *,
     all_charts: bool = False,
+    chart_ids: list[str] | None = None,
     formats: set[str] | None = None,
 ) -> dict[str, Any]:
     """Lower fill alpha on existing charts. Numbers, labels, and type stay. No model call."""
@@ -809,8 +847,15 @@ def fade_charts_in_run(
             return False
         return True
 
+    want_set = {str(x).strip() for x in (chart_ids or []) if str(x).strip()}
     chosen = [chart for chart in charts if _paintable(chart)]
-    if not all_charts:
+    if want_set:
+        chosen = [
+            chart
+            for chart in chosen
+            if str(chart.get("id") or "").strip() in want_set
+        ]
+    elif not all_charts:
         chosen = chosen[-1:]
     if not chosen:
         raise ChartEditError("нет графика, у которого можно сделать заливку прозрачнее")

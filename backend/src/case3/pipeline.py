@@ -1469,6 +1469,11 @@ def run_pipeline(
         grounded_source = packet_source or enriched_source
         meta["selection_manifest"] = asdict(packet.selection_manifest)
         _write_meta(meta, out, logs)
+        _assign_session_title(
+            user_for_title=turn_text or user_text,
+            source_for_title=enriched_source or grounded_source,
+            kind=None,
+        )
 
         if user_figs:
             materialize_user_figures(user_figs, out / "figures")
@@ -1601,9 +1606,6 @@ def run_pipeline(
                 "# Заметка по экрану\n\n" + answer + "\n",
                 encoding="utf-8",
             )
-        from case3.chat_turn import session_title
-
-        meta["title"] = session_title(user_text, enriched_source)
         if charts_list or diagrams or figures_list:
             (out / "figures.json").write_text(
                 json.dumps(
@@ -1666,9 +1668,44 @@ def run_pipeline(
         meta["stage_lines"] = lines
         EVENTS.publish(run_id, {"event": "narration", "lines": lines})
 
+    def _assign_session_title(
+        *,
+        user_for_title: str,
+        source_for_title: str = "",
+        kind: str | None = None,
+    ) -> str:
+        """LLM (or heuristic) sidebar name; write meta early so status polls pick it up."""
+        from case3.chat_turn import session_title as heuristic_title
+        from case3.chat_turn import try_session_title
+        from case3.run_meta import read_meta
+
+        prior_id = str(meta.get("prior_run_id") or "").strip()
+        prior_title = ""
+        if prior_id:
+            prior_title = str(
+                read_meta(root / "runs" / "out" / prior_id).get("title") or ""
+            )
+        if dry_run:
+            named = heuristic_title(user_for_title, source_for_title)
+        else:
+            named = try_session_title(
+                user_for_title,
+                source_for_title,
+                prior_title=prior_title,
+                kind=kind,
+            )
+        meta["title"] = named
+        _write_meta(meta, out, logs)
+        return named
+
     def _speak_before_artifact(kind: str, user_text: str) -> None:
         from case3.chat_turn import opening_fallback, try_opening
 
+        _assign_session_title(
+            user_for_title=turn_text or user_text,
+            source_for_title=source_raw,
+            kind=kind,
+        )
         if dry_run:
             spoken = opening_fallback(kind, user_text)
             _emit_chat("opening", spoken, kind)
@@ -1855,10 +1892,14 @@ def run_pipeline(
             charts = []
             diagrams = []
             if charts_budget > 0 and not dry_run:
+                from case3.charts import presentation_chart_aim
+
+                chart_aim = presentation_chart_aim(charts_budget)
                 charts, _chart_status = generate_chat_charts(
                     focused,
                     intent or "",
-                    max_charts=min(charts_budget, 4),
+                    max_charts=chart_aim,
+                    aim_count=chart_aim,
                     palette_id=str(meta.get("chart_palette") or "atelier"),
                     figs_dir=work / "figures",
                     charts_dir=work / "charts",

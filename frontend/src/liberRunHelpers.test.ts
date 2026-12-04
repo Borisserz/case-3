@@ -222,14 +222,15 @@ describe("liberRunHelpers", () => {
         output_mode: "chat",
         chat_summary: "Выручка выросла с 10 до 12.\n\n| a | b |",
       } as never),
-      "Выручка выросла с 10 до 12.",
+      "Новый чат",
     );
   });
 
-  it("provisionalSessionTitle by mode", () => {
-    assert.equal(provisionalSessionTitle("report"), "Новый отчёт");
-    assert.equal(provisionalSessionTitle("diagram"), "Новая схема");
-    assert.equal(provisionalSessionTitle("presentation"), "Новая презентация");
+  it("provisionalSessionTitle is Новый чат until LLM names it", () => {
+    assert.equal(provisionalSessionTitle("report"), "Новый чат");
+    assert.equal(provisionalSessionTitle("diagram"), "Новый чат");
+    assert.equal(provisionalSessionTitle("presentation"), "Новый чат");
+    assert.equal(provisionalSessionTitle(null), "Новый чат");
   });
 
   it("modeSurfaces gates artifacts by Liber mode", () => {

@@ -1,7 +1,7 @@
 /** Liber bottom composer: attach · textarea · send; deck style via DeckStyleSheet. */
 
 import type { RefObject } from "react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ComposerPhotoChips } from "./ComposerPhotoChips";
 import { ContextPlaque } from "./ContextPlaque";
 import type { DeckStyle, DeckThemePackInfo } from "./deckStyle";
@@ -9,6 +9,7 @@ import { DeckTemplateGallery } from "./DeckTemplateGallery";
 import { ModeStarterGrid } from "./ModeStarterGrid";
 import {
   IconDashboard,
+  IconDatabase,
   IconPalette,
   IconPaperclip,
   IconSend,
@@ -69,6 +70,9 @@ type Props = {
   onPickStarter?: (prompt: string) => void;
   /** Open the Stimulsoft preview and attach its markdown. */
   onOpenDashboard?: () => void;
+  /** Browse-away while another chat is generating. */
+  awayHint?: string;
+  onJumpToGenerating?: () => void;
 };
 
 export function ChatComposer({
@@ -107,8 +111,12 @@ export function ChatComposer({
   onDismissPlaque,
   onPickStarter,
   onOpenDashboard,
+  awayHint = "",
+  onJumpToGenerating,
 }: Props) {
   const galleryRef = useRef<HTMLDivElement>(null);
+  /** UI-only for now — DB connect comes later. */
+  const [databaseOn, setDatabaseOn] = useState(false);
   const presentationOn = workMode === "presentation";
   const presentationHint =
     LIBER_MODE_PILLS.find((pill) => pill.id === "presentation")?.hint ??
@@ -190,6 +198,21 @@ export function ChatComposer({
           <p className="chat-memory" role="status">
             {memoryLine}
           </p>
+        ) : null}
+
+        {awayHint ? (
+          <div className="composer-away-hint" role="status">
+            <span>{awayHint}</span>
+            {onJumpToGenerating ? (
+              <button
+                type="button"
+                className="composer-away-jump"
+                onClick={onJumpToGenerating}
+              >
+                К чату
+              </button>
+            ) : null}
+          </div>
         ) : null}
 
         <div className="composer">
@@ -283,6 +306,17 @@ export function ChatComposer({
             >
               <IconSlides size={15} />
               Презентация
+            </button>
+            <button
+              type="button"
+              className={`composer-data composer-data-db${databaseOn ? " is-on" : ""}`}
+              disabled={busy}
+              title="База данных (скоро)"
+              aria-pressed={databaseOn}
+              onClick={() => setDatabaseOn((on) => !on)}
+            >
+              <IconDatabase size={15} />
+              База данных
             </button>
             {showDeckStyleBtn ? (
               <button

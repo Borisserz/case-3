@@ -1,5 +1,12 @@
 import type { ConfirmOptions } from "../ConfirmModal";
 
+/** KPI cards stay view/delete-only — no ChartEditSheet / type retune. */
+export function chartTypeAllowsEdit(
+  chartType: string | null | undefined,
+): boolean {
+  return (chartType || "").trim().toLowerCase() !== "kpi";
+}
+
 /** Confirm before a type change the server already called a bad fit. */
 export function chartTypeEditConfirm(warning: string): ConfirmOptions | null {
   const message = (warning || "").trim();

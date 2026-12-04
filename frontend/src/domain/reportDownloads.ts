@@ -31,7 +31,7 @@ export function reportDownloadLinks(
     out.push({
       kind: "pdf",
       href: stale ? "" : downloads.pdf,
-      label: stale ? "PDF · устарел" : "PDF",
+      label: stale ? "Скачать PDF · устарел" : "Скачать PDF",
       stale,
       title,
     });
@@ -40,7 +40,7 @@ export function reportDownloadLinks(
     out.push({
       kind: "docx",
       href: stale ? "" : downloads.docx,
-      label: stale ? "DOCX · устарел" : "DOCX",
+      label: stale ? "Скачать DOCX · устарел" : "Скачать DOCX",
       stale,
       title,
     });

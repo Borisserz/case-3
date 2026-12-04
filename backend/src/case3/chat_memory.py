@@ -748,7 +748,7 @@ def merge_edit(found: dict[str, str], raw: object) -> dict[str, str]:
     if not isinstance(raw, dict):
         return found
     nxt = dict(found)
-    for key in ("op", "section", "pack", "palette", "surface"):
+    for key in ("op", "section", "pack", "palette", "surface", "chart", "brief"):
         val = str(raw.get(key) or "").strip()
         if val:
             nxt[key] = val

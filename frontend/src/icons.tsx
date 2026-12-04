@@ -284,6 +284,16 @@ export function IconSlides(p: IconProps) {
   );
 }
 
+export function IconDatabase(p: IconProps) {
+  return (
+    <svg {...base(p)}>
+      <ellipse {...stroke} cx="12" cy="6" rx="7" ry="2.4" />
+      <path {...stroke} d="M5 6v12c0 1.3 3.1 2.4 7 2.4s7-1.1 7-2.4V6" />
+      <path {...stroke} d="M5 12c0 1.3 3.1 2.4 7 2.4s7-1.1 7-2.4" />
+    </svg>
+  );
+}
+
 export function IconLiberMark({ size = 28 }: { size?: number }) {
   return (
     <img

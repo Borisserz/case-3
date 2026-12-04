@@ -195,6 +195,39 @@
   background: color-mix(in srgb, var(--ink) 6%, transparent);
 }
 
+.composer-away-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  width: min(100%, var(--composer-max));
+  margin: 0 auto 0.45rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--primary) 20%, var(--border));
+  background: color-mix(in srgb, var(--secondary) 35%, var(--sheet));
+  color: var(--ink);
+  font-size: 0.76rem;
+  font-weight: 520;
+  line-height: 1.35;
+}
+
+.composer-away-jump {
+  flex-shrink: 0;
+  border: none;
+  border-radius: 8px;
+  padding: 0.28rem 0.65rem;
+  background: color-mix(in srgb, var(--primary) 88%, #000);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.composer-away-jump:hover {
+  background: color-mix(in srgb, var(--primary) 78%, #000);
+}
+
 .composer-source-gate {
   margin: 0 auto;
   width: min(100%, var(--composer-max));

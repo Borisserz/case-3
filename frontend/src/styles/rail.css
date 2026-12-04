@@ -19,6 +19,7 @@
 
 /* Focused workbench: reading column centered in remaining strip beside rail */
 .desk-split.is-open .desk.chat-desk {
+  min-width: 280px; /* keep chat strip usable while rail % grows */
   padding-left: 0.75rem;
   padding-right: 0.75rem;
   align-items: center;
@@ -490,7 +491,8 @@
   /* Width animated only via motion — do not set flex-basis % in CSS (stalls close). */
   flex: 0 0 auto;
   min-width: 0;
-  max-width: min(1120px, 76vw);
+  /* % of .desk-split; no fixed px/vw cap that fights RAIL_WIDTH_MAX. */
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   align-self: stretch;
@@ -508,7 +510,7 @@
 }
 
 .artifact-rail.is-closing {
-  max-width: none; /* allow width→0 (max-width:780 was holding the column) */
+  max-width: none; /* allow width→0 (open max-width:100% would hold the column) */
   border-color: transparent;
   box-shadow: none;
   pointer-events: none;
@@ -631,9 +633,13 @@
 
 .artifact-rail-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.35rem;
-  flex-shrink: 0;
+  justify-content: flex-end;
+  gap: 0.3rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .artifact-rail-edit {
@@ -706,16 +712,20 @@
 }
 
 .artifact-rail-dl {
-  font-size: 0.72rem;
+  flex: 0 1 auto;
+  max-width: 100%;
+  font-size: 0.68rem;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
   color: var(--primary);
   text-decoration: none;
-  padding: 0.28rem 0.45rem;
+  padding: 0.28rem 0.5rem;
   border-radius: 7px;
   border: 1px solid color-mix(in srgb, var(--primary) 22%, transparent);
   background: color-mix(in srgb, var(--sheet) 88%, var(--secondary));
   font-family: inherit;
+  white-space: nowrap;
+  line-height: 1.2;
 }
 
 .artifact-rail-dl.is-stale {

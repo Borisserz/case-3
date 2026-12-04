@@ -12,7 +12,7 @@ import {
 const wide = [
   "# Данные дашборда",
   "",
-  "Числа скопированы из ячеек PDF.",
+  "Числа скопированы из ячеек PDF — используй их как есть.",
   "",
   "## Таблица PDF",
   "",
@@ -21,6 +21,23 @@ const wide = [
   "| НДС | 1 234,56 | 100,0 | 17,8% |",
   "| Акциз | 77 | 77 | -12,4% |",
   "| A\\|B |  | 3 |  |",
+].join("\n");
+
+const bothIntro = [
+  "# Данные дашборда",
+  "",
+  "Числа таблицы уже в разделе «Таблица PDF» (скопированы из ячеек файла) — используй их. "
+    + "Раздел «Экран» — только фильтры, карточки и график; строки таблицы бери из «Таблица PDF», не со снимка.",
+  "",
+  "## Экран",
+  "",
+  "Фильтр: год",
+  "",
+  "## Таблица PDF",
+  "",
+  "| Область | Сумма |",
+  "| --- | --- |",
+  "| Минская | 105865 |",
 ].join("\n");
 
 describe("splitDashboardBlocks", () => {
@@ -49,6 +66,21 @@ describe("splitDashboardBlocks", () => {
       ),
       false,
     );
+  });
+
+  it("drops the combined PNG+PDF honesty intro without hiding the table", () => {
+    const blocks = splitDashboardBlocks(bothIntro);
+    assert.equal(
+      blocks.some(
+        (block) =>
+          block.kind === "text" &&
+          (block.text.includes("используй") || block.text.includes("не со снимка")),
+      ),
+      false,
+    );
+    const table = blocks.find((block) => block.kind === "table");
+    assert.ok(table && table.kind === "table");
+    assert.equal(table.rows[0][1], "105865");
   });
 
   it("counts a wide grid without dropping the last column", () => {

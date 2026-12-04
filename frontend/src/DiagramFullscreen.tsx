@@ -124,7 +124,7 @@ export function DiagramFullscreen({ diagram, onClose }: Props) {
               disabled={busy}
               onClick={() => void onDownloadSvg()}
             >
-              {busy ? "…" : "SVG"}
+              {busy ? "…" : "Скачать SVG"}
             </button>
             <button
               type="button"

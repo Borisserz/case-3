@@ -15,7 +15,10 @@ import {
 } from "../domain/chartTypeFit";
 import type { ImageEditRequest } from "../ImageEditModal";
 import type { ParagraphEditRequest } from "../ParagraphEditSheet";
-import type { HeadingEditRequest } from "../HeadingEditTypes";
+import type {
+  HeadingEditRequest,
+  HeadingInsertRequest,
+} from "../HeadingEditTypes";
 import type { ListEditRequest } from "../ListEditTypes";
 import type { TableEditRequest } from "../TableEditSheet";
 import { asDownloads } from "../domain/runHelpers";
@@ -761,6 +764,70 @@ export function useLiberEdits({
     }
   }
 
+  async function insertHeading(
+    msgId: string,
+    runId: string,
+    req: HeadingInsertRequest,
+  ): Promise<boolean> {
+    if (editLock.current) return false;
+    const rid = (runId || "").trim();
+    if (!rid) {
+      setEditError({
+        msgId,
+        figureId: "sec:insert",
+        message: "Откройте сохранённый отчёт, чтобы внести правку",
+      });
+      return false;
+    }
+    editLock.current = true;
+    const insertKey = req.afterParagraphIndex
+      ? `sec:after-p-${req.afterParagraphIndex}`
+      : req.afterHeadingIndex
+        ? `sec:after-h-${req.afterHeadingIndex}`
+        : "sec:insert";
+    setEditError(null);
+    setEditBusy({ msgId, figureId: insertKey });
+    try {
+      const data = await postJsonEdit(
+        `/api/runs/${encodeURIComponent(rid)}/headings/insert`,
+        {
+          text: req.text,
+          after_paragraph_index: req.afterParagraphIndex,
+          after_heading_index: req.afterHeadingIndex,
+          level: req.level,
+          formats: EDIT_FORMATS,
+        },
+        "heading insert failed",
+      );
+      applyEditPayload(
+        msgId,
+        rid,
+        {
+          preview: data.preview as RunResult["preview"],
+          downloads: asDownloads(data.downloads, {}),
+          warnings: Array.isArray(data.warnings)
+            ? data.warnings.filter((w): w is string => typeof w === "string")
+            : undefined,
+          media_status: data.media_status as RunResult["media_status"],
+          undo: data.undo as { kind?: string; target?: string } | null,
+        },
+        "Раздел добавлен",
+        { pulseDownloads: false },
+      );
+      return true;
+    } catch (e) {
+      setEditError({
+        msgId,
+        figureId: insertKey,
+        message: e instanceof Error ? e.message : "Не удалось добавить раздел",
+      });
+      return false;
+    } finally {
+      editLock.current = false;
+      setEditBusy(null);
+    }
+  }
+
   async function editTitle(
     msgId: string,
     runId: string,
@@ -880,6 +947,7 @@ export function useLiberEdits({
     editParagraph,
     insertParagraph,
     editHeading,
+    insertHeading,
     editTitle,
     editList,
     undoLastEdit,

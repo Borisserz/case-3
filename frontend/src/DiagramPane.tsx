@@ -332,7 +332,7 @@ export function DiagramPane({
             disabled={busy}
             onClick={() => void doDownloadSvg(paneSvgRef.current)}
           >
-            {busy ? "…" : "SVG"}
+            {busy ? "…" : "Скачать SVG"}
           </button>
           <button
             type="button"

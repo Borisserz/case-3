@@ -90,13 +90,14 @@ _GENERIC_HISTORY_TITLES = re.compile(
 
 
 def _title_from_meta(meta: dict[str, Any], run_id: str) -> str:
+    # Prefer LLM/session title over document \\title — sidebar names chats, not PDFs.
+    if meta.get("title"):
+        t = str(meta.get("title")).strip()
+        if t and not _GENERIC_HISTORY_TITLES.match(t):
+            return t[:64]
     prev = meta.get("preview")
     if isinstance(prev, dict) and prev.get("title"):
         t = str(prev.get("title")).strip()
-        if t and not _GENERIC_HISTORY_TITLES.match(t):
-            return t[:64]
-    if meta.get("title"):
-        t = str(meta.get("title")).strip()
         if t and not _GENERIC_HISTORY_TITLES.match(t):
             return t[:64]
     for key in ("source_title", "source_name"):

@@ -9,6 +9,7 @@ import {
 import { ChartCard } from "./ChartCard";
 import { ChartLivePane } from "./ChartLivePane";
 import { chartTypeChipLabel } from "./ChartTypePreview";
+import { chartTypeAllowsEdit } from "./domain/chartTypeFit";
 import {
   ImageEditModal,
   type ImageEditRequest,
@@ -20,7 +21,10 @@ import {
 } from "./TableEditSheet";
 import { type ParagraphEditRequest } from "./ParagraphEditSheet";
 import { InlineBlockEditor } from "./InlineBlockEditor";
-import type { HeadingEditRequest } from "./HeadingEditTypes";
+import type {
+  HeadingEditRequest,
+  HeadingInsertRequest,
+} from "./HeadingEditTypes";
 import type { ListEditRequest } from "./ListEditTypes";
 import { isBlockHiddenByCollapse } from "./reportSections";
 import { bustFromUrl, colIsNumeric } from "./reportTableNumeric";
@@ -83,6 +87,9 @@ export type ReportBodyProps = {
     afterParagraphIndex?: number;
     afterHeadingIndex?: number;
   }) => Promise<boolean> | boolean;
+  onInsertHeading?: (
+    req: HeadingInsertRequest,
+  ) => Promise<boolean> | boolean;
   onEditHeading?: (req: HeadingEditRequest) => Promise<boolean> | boolean;
   onEditList?: (req: ListEditRequest) => Promise<boolean> | boolean;
   /** Exactly one prose/list block open at a time (document click-to-edit). */
@@ -130,6 +137,7 @@ export function ReportBody({
   onEditTable,
   onEditParagraph,
   onInsertParagraph,
+  onInsertHeading,
   onEditHeading,
   onEditList,
   activeBlockId = null,
@@ -194,15 +202,29 @@ export function ReportBody({
                 ? editError
                 : null;
             const insertHeadKey = `para:insert-head-${headingIndex}`;
+            const insertSecHeadKey = `sec:insert-head-${headingIndex}`;
             const insertHeadActive = canEditPara && activeBlockId === insertHeadKey;
+            const insertSecHeadActive =
+              canEditHeading && activeBlockId === insertSecHeadKey;
             const isInsertingHead =
               editingFigureId === `head:after-${headingIndex}` ||
               editingFigureId === "para:insert";
+            const isInsertingSecHead =
+              editingFigureId === `sec:after-h-${headingIndex}` ||
+              editingFigureId === "sec:insert";
             const insertHeadError =
               editErrorFigureId === `head:after-${headingIndex}` ||
               editErrorFigureId === "para:insert"
                 ? editError
                 : null;
+            const insertSecHeadError =
+              editErrorFigureId === `sec:after-h-${headingIndex}` ||
+              editErrorFigureId === "sec:insert"
+                ? editError
+                : null;
+            const showInsertRow =
+              (canEditPara && onInsertParagraph) ||
+              (canEditHeading && onInsertHeading);
             return (
               <Fragment key={i}>
                 <div
@@ -282,9 +304,11 @@ export function ReportBody({
                     </Tag>
                   )}
                 </div>
-                {canEditPara && onInsertParagraph && (
+                {showInsertRow && (
                   <div
-                    className={`report-insert-slot${insertHeadActive ? " is-active" : ""}`}
+                    className={`report-insert-slot${
+                      insertHeadActive || insertSecHeadActive ? " is-active" : ""
+                    }`}
                   >
                     {insertHeadActive ? (
                       <InlineBlockEditor
@@ -304,18 +328,54 @@ export function ReportBody({
                           })();
                         }}
                       />
-                    ) : (
-                      <button
-                        type="button"
-                        className="report-insert-btn"
-                        title="Добавить абзац под заголовком"
-                        onClick={() => {
-                          onOpenMediaId?.(null);
-                          onActiveBlockId?.(insertHeadKey);
+                    ) : insertSecHeadActive ? (
+                      <InlineBlockEditor
+                        kind="heading"
+                        initialText=""
+                        saveLabel="Добавить раздел"
+                        busy={isInsertingSecHead}
+                        error={insertSecHeadError}
+                        onCancel={() => onActiveBlockId?.(null)}
+                        onSave={(text) => {
+                          void (async () => {
+                            const ok = await onInsertHeading?.({
+                              text,
+                              afterHeadingIndex: headingIndex,
+                              level: b.level >= 3 ? 3 : b.level >= 2 ? 2 : 1,
+                            });
+                            if (ok !== false) onActiveBlockId?.(null);
+                          })();
                         }}
-                      >
-                        + Добавить абзац
-                      </button>
+                      />
+                    ) : (
+                      <div className="report-insert-actions">
+                        {canEditPara && onInsertParagraph ? (
+                          <button
+                            type="button"
+                            className="report-insert-btn"
+                            title="Добавить абзац под заголовком"
+                            onClick={() => {
+                              onOpenMediaId?.(null);
+                              onActiveBlockId?.(insertHeadKey);
+                            }}
+                          >
+                            + Абзац
+                          </button>
+                        ) : null}
+                        {canEditHeading && onInsertHeading ? (
+                          <button
+                            type="button"
+                            className="report-insert-btn"
+                            title="Добавить раздел после этого"
+                            onClick={() => {
+                              onOpenMediaId?.(null);
+                              onActiveBlockId?.(insertSecHeadKey);
+                            }}
+                          >
+                            + Раздел
+                          </button>
+                        ) : null}
+                      </div>
                     )}
                   </div>
                 )}
@@ -347,15 +407,29 @@ export function ReportBody({
             const sheetError =
               editErrorFigureId === paraId ? editError : null;
             const insertKey = `para:insert-after-${n}`;
+            const insertSecKey = `sec:insert-after-${n}`;
             const insertActive = canEditPara && activeBlockId === insertKey;
+            const insertSecActive =
+              canEditHeading && activeBlockId === insertSecKey;
             const isInsertingParaAfter =
               editingFigureId === `para:after-${n}` ||
               editingFigureId === "para:insert";
+            const isInsertingSecAfter =
+              editingFigureId === `sec:after-p-${n}` ||
+              editingFigureId === "sec:insert";
             const insertParaError =
               editErrorFigureId === `para:after-${n}` ||
               editErrorFigureId === "para:insert"
                 ? editError
                 : null;
+            const insertSecError =
+              editErrorFigureId === `sec:after-p-${n}` ||
+              editErrorFigureId === "sec:insert"
+                ? editError
+                : null;
+            const showParaInsertRow =
+              (canEditPara && onInsertParagraph) ||
+              (canEditHeading && onInsertHeading);
             return (
               <Fragment key={i}>
                 <div
@@ -452,9 +526,11 @@ export function ReportBody({
                     )}
                   </div>
                 </div>
-                {canEditPara && onInsertParagraph && (
+                {showParaInsertRow && (
                   <div
-                    className={`report-insert-slot${insertActive ? " is-active" : ""}`}
+                    className={`report-insert-slot${
+                      insertActive || insertSecActive ? " is-active" : ""
+                    }`}
                   >
                     {insertActive ? (
                       <InlineBlockEditor
@@ -474,18 +550,53 @@ export function ReportBody({
                           })();
                         }}
                       />
-                    ) : (
-                      <button
-                        type="button"
-                        className="report-insert-btn"
-                        title="Добавить абзац после этого"
-                        onClick={() => {
-                          onOpenMediaId?.(null);
-                          onActiveBlockId?.(insertKey);
+                    ) : insertSecActive ? (
+                      <InlineBlockEditor
+                        kind="heading"
+                        initialText=""
+                        saveLabel="Добавить раздел"
+                        busy={isInsertingSecAfter}
+                        error={insertSecError}
+                        onCancel={() => onActiveBlockId?.(null)}
+                        onSave={(text) => {
+                          void (async () => {
+                            const ok = await onInsertHeading?.({
+                              text,
+                              afterParagraphIndex: n,
+                            });
+                            if (ok !== false) onActiveBlockId?.(null);
+                          })();
                         }}
-                      >
-                        + Добавить абзац
-                      </button>
+                      />
+                    ) : (
+                      <div className="report-insert-actions">
+                        {canEditPara && onInsertParagraph ? (
+                          <button
+                            type="button"
+                            className="report-insert-btn"
+                            title="Добавить абзац после этого"
+                            onClick={() => {
+                              onOpenMediaId?.(null);
+                              onActiveBlockId?.(insertKey);
+                            }}
+                          >
+                            + Абзац
+                          </button>
+                        ) : null}
+                        {canEditHeading && onInsertHeading ? (
+                          <button
+                            type="button"
+                            className="report-insert-btn"
+                            title="Добавить раздел после этого абзаца"
+                            onClick={() => {
+                              onOpenMediaId?.(null);
+                              onActiveBlockId?.(insertSecKey);
+                            }}
+                          >
+                            + Раздел
+                          </button>
+                        ) : null}
+                      </div>
                     )}
                   </div>
                 )}
@@ -720,8 +831,9 @@ export function ReportBody({
               ? `${label} ${n}: ${b.caption}`
               : `${label} ${n}`;
             const isEditing = editingFigureId === b.id;
-            const sheetOpen =
-              isChart && canEditFigure && openMediaId === b.id;
+            const canTuneChart =
+              isChart && canEditFigure && chartTypeAllowsEdit(b.chartType);
+            const sheetOpen = canTuneChart && openMediaId === b.id;
             const imageOpen =
               isPhoto && canEditImage && openMediaId === b.id;
             const sheetError =
@@ -930,16 +1042,18 @@ export function ReportBody({
                   !sheetOpen &&
                   !imageOpen ? (
                     <span className="report-fig-actions">
-                      <button
-                        type="button"
-                        className="report-media-edit-btn"
-                        onClick={() => {
-                          onActiveBlockId?.(null);
-                          onOpenMediaId?.(b.id);
-                        }}
-                      >
-                        Править
-                      </button>
+                      {canTuneChart || (isPhoto && canEditImage) ? (
+                        <button
+                          type="button"
+                          className="report-media-edit-btn"
+                          onClick={() => {
+                            onActiveBlockId?.(null);
+                            onOpenMediaId?.(b.id);
+                          }}
+                        >
+                          Править
+                        </button>
+                      ) : null}
                       {isChart && onDeleteFigure ? (
                         <button
                           type="button"
@@ -1076,7 +1190,7 @@ export function ReportBody({
               <figure
                 key={i}
                 id={b.id ? `report-fig-${b.id}` : undefined}
-                className={`report-fig report-block${isEditing ? " is-editing" : ""}${sheetOpen || imageOpen ? " is-tuning" : ""}${(canEditFigure || canEditImage || canEditDiagram) && !sheetOpen && !imageOpen ? " is-editable-idle" : ""}`}
+                className={`report-fig report-block${isEditing ? " is-editing" : ""}${sheetOpen || imageOpen ? " is-tuning" : ""}${((canTuneChart || (isPhoto && canEditImage) || canEditDiagram) && !sheetOpen && !imageOpen) || (isChart && canEditFigure && onDeleteFigure && !canTuneChart) ? " is-editable-idle" : ""}`}
                 style={delayStyle}
               >
                 {isChart ? (

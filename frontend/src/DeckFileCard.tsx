@@ -242,7 +242,7 @@ export function DeckFileCard({
               className="deck-file-card-compact-dl"
               onClick={(e) => e.stopPropagation()}
             >
-              PDF
+              Скачать PDF
             </a>
             {docxHref ? (
               <a
@@ -251,7 +251,7 @@ export function DeckFileCard({
                 className="deck-file-card-compact-dl"
                 onClick={(e) => e.stopPropagation()}
               >
-                DOCX
+                Скачать DOCX
               </a>
             ) : null}
             {onPrimary ? (
@@ -288,7 +288,7 @@ export function DeckFileCard({
             </span>
           </span>
           <span className="deck-file-card-compact-actions">
-            <span className="deck-file-card-compact-dl">Скачать</span>
+            <span className="deck-file-card-compact-dl">Скачать DOCX</span>
           </span>
         </a>
       </article>
@@ -322,18 +322,22 @@ export function DeckFileCard({
             <>
               {href && href !== "#" ? (
                 <a href={href} download className="deck-file-card-action">
-                  {deckPdfHref ? "PPTX" : "Скачать"}
+                  Скачать PPTX
                 </a>
               ) : null}
               {deckPdfHref ? (
                 <a href={deckPdfHref} download className="deck-file-card-action">
-                  PDF
+                  Скачать PDF
                 </a>
               ) : null}
             </>
           ) : href && href !== "#" ? (
             <a href={href} download className="deck-file-card-action">
-              Скачать
+              {isDocx
+                ? "Скачать DOCX"
+                : isReportPdf || isDeckPdf
+                  ? "Скачать PDF"
+                  : "Скачать"}
             </a>
           ) : null}
           {onPrimary ? (

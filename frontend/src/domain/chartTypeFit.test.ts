@@ -2,9 +2,18 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   chartNumberEditConfirm,
+  chartTypeAllowsEdit,
   chartTypeEditConfirm,
   numberChangeFromEditError,
 } from "./chartTypeFit.ts";
+
+test("KPI charts cannot open the edit sheet", () => {
+  assert.equal(chartTypeAllowsEdit("kpi"), false);
+  assert.equal(chartTypeAllowsEdit("KPI"), false);
+  assert.equal(chartTypeAllowsEdit(" bar "), true);
+  assert.equal(chartTypeAllowsEdit(""), true);
+  assert.equal(chartTypeAllowsEdit(null), true);
+});
 
 test("empty warning does not ask", () => {
   assert.equal(chartTypeEditConfirm(""), null);

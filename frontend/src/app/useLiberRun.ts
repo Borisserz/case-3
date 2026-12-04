@@ -30,7 +30,9 @@ import {
   formatApiDetailError,
   formatRunStatusError,
   isRunInFlight,
+  isProvisionalChatTitle,
   provisionalSessionTitle,
+  PROVISIONAL_CHAT_TITLE,
   reportLeadText,
   reportReadyText,
   reportTitle,
@@ -102,6 +104,8 @@ export type LiberSendDeps = {
       imageChip: { ok: boolean };
       msgs: Msg[];
       setMsgs: Dispatch<SetStateAction<Msg[]>>;
+      /** Live generating transcript (parked while browsing another chat). */
+      getLiveMsgs?: () => Msg[];
     setBusy: Dispatch<SetStateAction<boolean>>;
     setStopping: Dispatch<SetStateAction<boolean>>;
     setHasStoredReport: Dispatch<SetStateAction<boolean>>;
@@ -161,6 +165,7 @@ export function useLiberRun(deps: LiberSendDeps) {
       imageChip,
       msgs,
       setMsgs,
+      getLiveMsgs,
       setBusy,
       setStopping,
       setHasStoredReport,
@@ -184,6 +189,7 @@ export function useLiberRun(deps: LiberSendDeps) {
   const inFlightRef = useRef(false);
   const msgsRef = useRef(msgs);
   msgsRef.current = msgs;
+  const readLiveMsgs = () => (getLiveMsgs ? getLiveMsgs() : msgsRef.current);
 
   return useCallback(
 async (override?: string, quiet?: { sourceText: string; outputMode: "chat"; title?: string }) => {
@@ -457,7 +463,7 @@ async (override?: string, quiet?: { sourceText: string; outputMode: "chat"; titl
               op: step.op || asString(data.op),
               memorySection: nextMemorySection,
               quietCards: reviseChatStaysText(step.op || asString(data.op)),
-              readMsgs: () => msgsRef.current,
+              readMsgs: () => readLiveMsgs(),
             },
           );
         }
@@ -491,7 +497,6 @@ async (override?: string, quiet?: { sourceText: string; outputMode: "chat"; titl
         return;
       }
       saveUserTurn(runId, { text: userBody });
-      const earlyTitle = userBody.replace(/\s+/g, " ").trim().slice(0, 52);
       rememberRun({
         run_id: runId,
         status: "running",
@@ -503,8 +508,8 @@ async (override?: string, quiet?: { sourceText: string; outputMode: "chat"; titl
         warnings: [],
         output_mode:
           (typeof data.output_mode === "string" && data.output_mode) || "chat",
-        chat_summary: earlyTitle,
-        title: earlyTitle,
+        chat_summary: "",
+        title: PROVISIONAL_CHAT_TITLE,
         prior_run_id: priorRunId || undefined,
       });
       setMsgs((m) =>
@@ -539,6 +544,7 @@ async (override?: string, quiet?: { sourceText: string; outputMode: "chat"; titl
       let slidesKicked = false;
       let latestStage = "";
       let latestDetail: string | null = null;
+      let appliedLiveTitle = PROVISIONAL_CHAT_TITLE;
       const instantStream = Boolean(
         window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
       );
@@ -744,6 +750,32 @@ async (override?: string, quiet?: { sourceText: string; outputMode: "chat"; titl
             // meta.stage is source of truth — steps[] can lag (persist race)
             // and must NOT pin the checklist on «Читаю Source» for minutes.
             applyStage(stage, detail);
+            const liveTitle =
+              typeof body.title === "string" ? body.title.trim() : "";
+            if (
+              liveTitle &&
+              !isProvisionalChatTitle(liveTitle) &&
+              liveTitle !== appliedLiveTitle
+            ) {
+              appliedLiveTitle = liveTitle;
+              setChatTitle(liveTitle);
+              rememberRun({
+                run_id: runId,
+                status: "running",
+                downloads: {},
+                charts_ok: 0,
+                figures_ok: 0,
+                charts_planned: [],
+                figures_planned: [],
+                warnings: [],
+                output_mode:
+                  (typeof body.output_mode === "string" && body.output_mode) ||
+                  outMode ||
+                  "chat",
+                title: liveTitle,
+                prior_run_id: priorRunId || undefined,
+              });
+            }
             const rawSteps = body.steps;
             if (Array.isArray(rawSteps) && rawSteps.length) {
               const hydrated = hydrateCraftFromSteps(

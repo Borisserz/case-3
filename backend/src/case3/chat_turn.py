@@ -160,8 +160,59 @@ def _source_phrase(source: str) -> str:
     return ""
 
 
+_PROVISIONAL_TITLES = frozenset(
+    {
+        "новый чат",
+        "новый отчет",
+        "новый отчёт",
+        "новая схема",
+        "новая презентация",
+        "разбор",
+        "отчет",
+        "отчёт",
+        "схема",
+        "презентация",
+        "ответ",
+        "чат",
+    }
+)
+_TITLE_LABEL_PREFIX = re.compile(
+    r"^(?:название|title|тема|topic)\s*[:—\-]\s*",
+    re.IGNORECASE,
+)
+_TITLE_BANNED_SHAPE = re.compile(
+    r"[?]|^(?:сколько|как|что|когда|где|почему|зачем|какой|какая|какие)\b",
+    re.IGNORECASE,
+)
+
+
+def is_provisional_session_title(text: str | None) -> bool:
+    t = " ".join((text or "").strip().split()).casefold()
+    return (not t) or t in _PROVISIONAL_TITLES
+
+
+def sanitize_session_title(raw: str) -> str:
+    """Keep a short topical label; reject questions and generic stubs."""
+    line = (raw or "").replace("\r\n", "\n").split("\n", 1)[0].strip()
+    line = line.strip("\"'«»“”`")
+    line = _TITLE_LABEL_PREFIX.sub("", line).strip()
+    line = re.sub(r"[*_`#]+", "", line).strip()
+    line = line.rstrip(" .!;,:").strip("\"'«»“”`").rstrip(" .!;,:")
+    if not line or _TITLE_BANNED_SHAPE.search(line):
+        return ""
+    words = line.split()
+    if len(words) > 10:
+        line = " ".join(words[:8]).rstrip(" ,.;:")
+    clipped = _clip_title(line)
+    if is_provisional_session_title(clipped):
+        return ""
+    if len(clipped) < 3:
+        return ""
+    return clipped
+
+
 def session_title(user_text: str, source: str = "") -> str:
-    """Sidebar name. A follow-up question keeps its words. A bare screen keeps the heading."""
+    """Heuristic sidebar name (fallback when the title LLM fails)."""
     from case3.dashboard_source import dashboard_title
 
     named = dashboard_title(source or "")
@@ -176,6 +227,59 @@ def session_title(user_text: str, source: str = "") -> str:
         return named
     return _source_phrase(source) or "Разбор"
 
+
+def try_session_title(
+    user_text: str,
+    source: str = "",
+    *,
+    prior_title: str | None = None,
+    client: LLMClient | None = None,
+    kind: str | None = None,
+) -> str:
+    """LLM sidebar name. Reuses a good prior title; falls back to ``session_title``."""
+    kept = sanitize_session_title(prior_title or "")
+    if kept:
+        return kept
+
+    plain = _plain_user_prompt(user_text)
+    source_head = ""
+    for raw in (source or "").replace("\r\n", "\n").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("|") or line.startswith("====="):
+            continue
+        if _TITLE_SKIP.match(line.lstrip("#").strip()):
+            continue
+        source_head = line.lstrip("#").strip()
+        break
+    system = load_prompt("chat_session_title").strip()
+    kind_line = ""
+    if kind:
+        kind_line = f"Режим: {_KIND_LABEL.get(kind, kind)}.\n"
+    user = (
+        f"{kind_line}"
+        f"Запрос:\n{plain[:1200] or '(только вложение)'}\n"
+    )
+    if source_head:
+        user += f"\nФрагмент данных:\n{source_head[:240]}\n"
+
+    text = ""
+    try:
+        llm = client or _client(64, 20.0)
+        text = _speak(
+            llm,
+            system=system,
+            user_text=user,
+            max_tokens=48,
+            on_delta=None,
+        )
+    except (LLMError, LLMConfigError, OSError, ValueError) as exc:
+        log.warning("session title failed: %s", exc)
+        text = ""
+
+    cleaned = sanitize_session_title(text)
+    if cleaned:
+        return cleaned
+    return session_title(user_text, source)
 
 def chat_fallback() -> str:
     return (
@@ -1643,8 +1747,13 @@ def generate_chat_charts(
     extra_context: str = "",
     previous_chart: dict | None = None,
     context_block: str = "",
+    aim_count: int | None = None,
 ) -> tuple[list[dict], dict[str, dict]]:
-    """Build and render 1..max_charts grounded Chart.js PNGs for an inline chat turn."""
+    """Build and render 1..max_charts grounded Chart.js PNGs for an inline chat turn.
+
+    ``aim_count`` (presentation decks) pushes the model toward denser multi-chart
+    output instead of the soft «1–N» default that often yields a single chart.
+    """
     from pathlib import Path
 
     from case3.chart_coerce import (
@@ -1667,13 +1776,31 @@ def generate_chat_charts(
     from case3.generate import preferred_types_from_intent
     from case3.parse_output import _load_media_payload, _parse_charts_list, _pick_fences
 
-    cap = max(1, min(int(max_charts or 1), 4))
+    cap = max(1, min(int(max_charts or 1), 6))
+    try:
+        aim = int(aim_count) if aim_count is not None else 0
+    except (TypeError, ValueError):
+        aim = 0
+    aim = max(0, min(aim, cap))
     palette = normalize_palette_id(palette_id)
     types_list = ", ".join(sorted(CHART_TYPES))
     palette_hint = "\n".join(intent_palette_lines(palette))
+    if aim >= 2:
+        count_line = (
+            f"Построй около {aim} разных Chart.js графиков (минимум {min(2, aim)}, "
+            f"максимум {cap}) по независимым числовым рядам/срезам из Source.\n"
+            "Не ограничивайся одним графиком, если в Source есть несколько рядов "
+            "(регионы, каналы, периоды, план/факт, доли).\n"
+            "Каждый график — свой id cht_01… и свой caption с выводом.\n"
+        )
+    else:
+        count_line = (
+            f"Построй по запросу 1-{cap} Chart.js график(а) строго по числам "
+            "из Source и согласованного сценария.\n"
+        )
     system = (
-        "Ты визуализатор аналитики Inspectra. Построй по запросу 1-"
-        f"{cap} Chart.js график(а) строго по числам из Source и согласованного сценария.\n"
+        "Ты визуализатор аналитики Inspectra. "
+        f"{count_line}"
         f"Допустимые type: {types_list}.\n"
         f"{palette_hint}\n"
         "Холст 1100×560. Не задавай маленький canvas и не ставь width в style. "
@@ -1706,7 +1833,8 @@ def generate_chat_charts(
                 [(item["id"], item, out_figs / f"{item['id']}.png", out_charts)]
             )
             return [item], status
-    if not previous_chart:
+    # Single auto table-chart is fine for chat; presentation aim needs multi-chart LLM.
+    if not previous_chart and aim < 2:
         drawn = _render_table_chart(
             source,
             message,

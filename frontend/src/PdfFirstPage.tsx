@@ -208,7 +208,9 @@ export function PdfFirstPage({
         onPageChangeRef.current?.(start, nPages);
       } catch (e) {
         if (!cancelled) {
-          setErr(e instanceof Error ? e.message : "PDF preview failed");
+          const msg = e instanceof Error ? e.message : "PDF preview failed";
+          console.error("[PdfFirstPage] getDocument failed", url, e);
+          setErr(msg);
         }
       }
     })();
@@ -372,7 +374,7 @@ export function PdfFirstPage({
           </button>
         )}
       </div>
-      <figcaption className="report-pdf-cap">
+      <figcaption className="report-pdf-cap" title={err || undefined}>
         {err ? (
           "Превью PDF недоступно — скачайте файл"
         ) : pageCount ? (

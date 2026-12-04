@@ -70,16 +70,28 @@ type Deps = {
   openReportArtifact?: (msgId: string, result: RunResult) => void;
   onResetSurface?: () => void;
   onRestoreSource?: (draft: SourceDraft | null) => void;
+  /** Park the live generating chat before loading another history row. */
+  onParkBeforeLeave?: () => void;
+  /** Restore parked live msgs; return true to skip disk/network hydrate. */
+  tryRestoreLiveChat?: (runId: string) => boolean;
+  /** Track which history head is on screen. */
+  onViewingChat?: (runId: string) => void;
+  /** Title updates from a live run (may be parked while browsing away). */
+  onRememberTitle?: (title: string) => void;
 };
 
 export function useReportHistory({
-  busy,
+  busy: _busy,
   setMsgs,
   setChatTitle,
   showToast,
   openReportArtifact,
   onResetSurface,
   onRestoreSource,
+  onParkBeforeLeave,
+  tryRestoreLiveChat,
+  onViewingChat,
+  onRememberTitle,
 }: Deps) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [history, setHistory] = useState<HistoryItem[]>(() => loadHistory());
@@ -147,7 +159,8 @@ export function useReportHistory({
       saveRunPayload(result);
       rememberOpenChat(result.run_id);
       const title = reportTitle(result);
-      setChatTitle(title);
+      if (onRememberTitle) onRememberTitle(title);
+      else setChatTitle(title);
       const next = pushHistory({
         id: result.run_id,
         title,
@@ -159,12 +172,18 @@ export function useReportHistory({
       void refreshHistory();
       void persistServer(next, folders);
     },
-    [folders, persistServer, refreshHistory, setChatTitle],
+    [folders, onRememberTitle, persistServer, refreshHistory, setChatTitle],
   );
 
   const openHistoryItem = useCallback(
     (item: HistoryItem) => {
-      if (busy) return;
+      // Browse-only while busy: history stays clickable; send/new stay locked.
+      if (tryRestoreLiveChat?.(item.runId)) {
+        onViewingChat?.(item.runId);
+        return;
+      }
+      onParkBeforeLeave?.();
+      onViewingChat?.(item.runId);
       rememberCarriedRun("");
       void (async () => {
         const stored = loadHistoryPayload(item.runId);
@@ -309,13 +328,15 @@ export function useReportHistory({
       })();
     },
     [
-      busy,
+      onParkBeforeLeave,
       onResetSurface,
       onRestoreSource,
+      onViewingChat,
       openReportArtifact,
       setChatTitle,
       setMsgs,
       showToast,
+      tryRestoreLiveChat,
     ],
   );
 

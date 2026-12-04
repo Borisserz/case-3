@@ -32,6 +32,7 @@ import {
 import { useConfirm } from "./ConfirmModal";
 import {
   chartNumberEditConfirm,
+  chartTypeAllowsEdit,
   numberChangeFromEditError,
 } from "./domain/chartTypeFit";
 import { IconUndo, IconRedo } from "./icons";
@@ -734,12 +735,21 @@ export function PresentationPane({
     }
   }, [openMediaId]);
 
-  const onMediaClick = useCallback((id: string, kind: DeckMediaKind) => {
-    setOpenMediaId(id);
-    setOpenMediaKind(kind);
-    setImageUploadError(null);
-    if (kind === "diagram") setDiagramError(null);
-  }, []);
+  const onMediaClick = useCallback(
+    (id: string, kind: DeckMediaKind) => {
+      if (kind === "chart") {
+        const ctype = chartIndex[id]?.type || "";
+        if (!chartTypeAllowsEdit(ctype)) {
+          return;
+        }
+      }
+      setOpenMediaId(id);
+      setOpenMediaKind(kind);
+      setImageUploadError(null);
+      if (kind === "diagram") setDiagramError(null);
+    },
+    [chartIndex],
+  );
 
   const handleDiagramZoom = useCallback((dia: DiagramInfo) => {
     setZoomDiagram(dia);
@@ -1527,6 +1537,12 @@ export function PresentationPane({
                     saving={saving}
                     mediaVersion={mediaVersion}
                     openMediaId={openMediaId}
+                    chartTypes={Object.fromEntries(
+                      Object.entries(chartIndex).map(([id, meta]) => [
+                        id,
+                        meta.type || "",
+                      ]),
+                    )}
                     onMediaClick={editing ? onMediaClick : undefined}
                     onDiagramZoom={handleDiagramZoom}
                     onDeckChange={setDeck}

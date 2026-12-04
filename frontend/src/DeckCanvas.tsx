@@ -19,6 +19,7 @@ import type { DeckIR, DeckKpi, DeckSlide } from "./deckTypes";
 import type { DiagramInfo } from "./DiagramFullscreen";
 import { parseMermaidFlowchart } from "./diagramIr";
 import { matchBulletToNodeIds, matchNodeToBulletIndex } from "./diagramSlideSync";
+import { chartTypeAllowsEdit } from "./domain/chartTypeFit";
 import {
   addTableCol,
   addTableRow,
@@ -41,6 +42,8 @@ type Props = {
   /** Cache-bust for figures/ after regenerate. */
   mediaVersion?: number;
   openMediaId?: string | null;
+  /** cht_* → chart type; KPI slots are view-only. */
+  chartTypes?: Record<string, string>;
   onMediaClick?: (id: string, kind: DeckMediaKind) => void;
   onDiagramZoom?: (diagram: DiagramInfo) => void;
   onDeckChange: (deck: DeckIR) => void;
@@ -302,6 +305,7 @@ function MediaSlot({
   open,
   version,
   hero,
+  chartType,
   onMediaClick,
   onDiagramZoom,
   highlightNodeIds,
@@ -316,6 +320,7 @@ function MediaSlot({
   open?: boolean;
   version?: number;
   hero?: boolean;
+  chartType?: string;
   onMediaClick?: (id: string, kind: DeckMediaKind) => void;
   onDiagramZoom?: () => void;
   highlightNodeIds?: Set<string> | null;
@@ -333,10 +338,12 @@ function MediaSlot({
   }, [diagramMermaid, mediaId]);
   const effectiveId = mediaId || "usr_01";
   const kind = mediaKind(effectiveId);
-  const clickable = Boolean(editing && onMediaClick);
+  const kpiLocked =
+    kind === "chart" && !chartTypeAllowsEdit(chartType || "");
+  const clickable = Boolean(editing && onMediaClick && !kpiLocked);
   const className = `deck-cv-media${hero ? " deck-cv-media-hero" : ""}${
     clickable ? " is-editable" : ""
-  }${open ? " is-open" : ""}`;
+  }${open ? " is-open" : ""}${kpiLocked && editing ? " is-kpi-locked" : ""}`;
   // Live Mermaid can fail after a frontend rebuild (stale hashed chunk → HTML
   // MIME error). Prefer the already-rendered slide PNG when that happens.
   const body = live ? (
@@ -457,6 +464,7 @@ function SlideBody({
   motifPanels,
   mediaVersion,
   openMediaId,
+  chartTypes,
   onMediaClick,
   onDiagramZoom,
   previewHtml,
@@ -473,6 +481,7 @@ function SlideBody({
   motifPanels?: string[];
   mediaVersion?: number;
   openMediaId?: string | null;
+  chartTypes?: Record<string, string>;
   onMediaClick?: (id: string, kind: DeckMediaKind) => void;
   onDiagramZoom?: (diagram: DiagramInfo) => void;
   previewHtml?: string | null;
@@ -1306,6 +1315,7 @@ function SlideBody({
           open={Boolean(mid && openMediaId === mid)}
           version={mediaVersion}
           hero
+          chartType={mid ? chartTypes?.[mid] : undefined}
           onMediaClick={onMediaClick}
           onDiagramZoom={handleDiagramZoom}
           highlightNodeIds={highlightNodeIds}
@@ -1335,6 +1345,7 @@ function SlideBody({
           open={Boolean(mid && openMediaId === mid)}
           version={mediaVersion}
           hero
+          chartType={mid ? chartTypes?.[mid] : undefined}
           onMediaClick={onMediaClick}
         />
       </div>
@@ -1389,6 +1400,7 @@ function SlideBody({
           open={Boolean(mid && openMediaId === mid)}
           version={mediaVersion}
           hero
+          chartType={mid ? chartTypes?.[mid] : undefined}
           onMediaClick={onMediaClick}
           onDiagramZoom={handleDiagramZoom}
           highlightNodeIds={highlightNodeIds}
@@ -1646,6 +1658,7 @@ export function DeckCanvas({
   saving = false,
   mediaVersion = 0,
   openMediaId = null,
+  chartTypes,
   onMediaClick,
   onDiagramZoom,
   onDeckChange,
@@ -1791,6 +1804,7 @@ export function DeckCanvas({
           motifPanels={deck.style?.motif?.panels}
           mediaVersion={mediaVersion}
           openMediaId={openMediaId}
+          chartTypes={chartTypes}
           onMediaClick={onMediaClick}
           onDiagramZoom={onDiagramZoom}
           previewHtml={previewHtml}

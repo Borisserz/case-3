@@ -81,6 +81,22 @@ def max_charts_from_env() -> int:
         return 2
 
 
+def presentation_chart_aim(budget: int) -> int:
+    """How many charts a presentation-only run should try to build.
+
+    Report TeX often fills the UI budget; deck mode used to soft-ask «1–N» and
+    frequently returned a single chart. Aim high within budget, cap at 5 so the
+    deck stays slide-paced.
+    """
+    try:
+        b = max(0, int(budget or 0))
+    except (TypeError, ValueError):
+        return 0
+    if b <= 0:
+        return 0
+    return max(1, min(b, 5))
+
+
 def chart_timeout_s() -> float:
     try:
         # Win desk 091728 still had CASE3_CHART_TIMEOUT_S=15 → bar/line READY waits

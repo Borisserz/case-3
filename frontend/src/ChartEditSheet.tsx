@@ -2,7 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useConfirm } from "./ConfirmModal";
-import { chartTypeEditConfirm } from "./domain/chartTypeFit";
+import {
+  chartTypeAllowsEdit,
+  chartTypeEditConfirm,
+} from "./domain/chartTypeFit";
 import {
   ChartTypeChip,
   chartTypeChipLabel,
@@ -84,7 +87,9 @@ export function ChartEditSheet({
     "kpi",
   ];
   const usable = palettes.filter((p) => p.id !== "auto");
-  const types = (catalogTypes && catalogTypes.length > 0 ? catalogTypes : DEFAULT_TYPES).filter(Boolean);
+  const types = (
+    catalogTypes && catalogTypes.length > 0 ? catalogTypes : DEFAULT_TYPES
+  ).filter((t) => Boolean(t) && chartTypeAllowsEdit(t));
   const [palette, setPalette] = useState(initialPalette);
   const [chartType, setChartType] = useState(initialType || types[0] || "bar");
   const [styleNotes, setStyleNotes] = useState("");

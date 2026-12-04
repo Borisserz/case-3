@@ -148,7 +148,7 @@ export function SourcePane({
                 href={originalUrl}
                 download={fileName || true}
               >
-                Скачать
+                Скачать оригинал
               </a>
             ) : null}
           </div>

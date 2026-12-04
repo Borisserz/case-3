@@ -24,7 +24,10 @@ import {
 } from "./TableEditSheet";
 import { type ParagraphEditRequest } from "./ParagraphEditSheet";
 import { redoChord, undoChord } from "./domain/undoChord";
-import type { HeadingEditRequest } from "./HeadingEditTypes";
+import type {
+  HeadingEditRequest,
+  HeadingInsertRequest,
+} from "./HeadingEditTypes";
 import type { ListEditRequest } from "./ListEditTypes";
 import { InlineBlockEditor } from "./InlineBlockEditor";
 import { RecolorChartsModal } from "./RecolorChartsModal";
@@ -99,6 +102,9 @@ type Props = {
     afterParagraphIndex?: number;
     afterHeadingIndex?: number;
   }) => Promise<boolean> | boolean;
+  onInsertHeading?: (
+    req: HeadingInsertRequest,
+  ) => Promise<boolean> | boolean;
   onEditHeading?: (req: HeadingEditRequest) => Promise<boolean> | boolean;
   onEditTitle?: (text: string) => Promise<boolean> | boolean;
   onEditList?: (req: ListEditRequest) => Promise<boolean> | boolean;
@@ -144,6 +150,7 @@ export function ReportView({
   onEditTable,
   onEditParagraph,
   onInsertParagraph,
+  onInsertHeading,
   onEditHeading,
   onEditTitle,
   onEditList,
@@ -528,6 +535,7 @@ export function ReportView({
         onEditTable={onEditTable}
         onEditParagraph={onEditParagraph}
         onInsertParagraph={onInsertParagraph}
+        onInsertHeading={onInsertHeading}
         onEditHeading={onEditHeading}
         onEditList={onEditList}
         activeBlockId={activeBlockId}

@@ -16,7 +16,10 @@ import type { ChartEditRequest, PaletteInfo } from "./ChartEditSheet";
 import type { ImageEditRequest } from "./ImageEditModal";
 import type { TableEditRequest } from "./TableEditSheet";
 import type { ParagraphEditRequest } from "./ParagraphEditSheet";
-import type { HeadingEditRequest } from "./HeadingEditTypes";
+import type {
+  HeadingEditRequest,
+  HeadingInsertRequest,
+} from "./HeadingEditTypes";
 import type { ListEditRequest } from "./ListEditTypes";
 import { RecolorChartsModal } from "./RecolorChartsModal";
 import { DiagramPane } from "./DiagramPane";
@@ -45,7 +48,9 @@ import { SourceOriginCard } from "./SourceOriginCard";
 import { SourcePane } from "./SourcePane";
 import {
   RAIL_WIDTH_DEFAULT,
-  clampRailWidth,
+  RAIL_WIDTH_MAX,
+  RAIL_WIDTH_MIN,
+  clampRailWidthInSplit,
   saveRailWidth,
 } from "./domain/railWidth";
 import { pdfSearchNeedles } from "./pdfFindPage";
@@ -168,6 +173,9 @@ type Props = {
     afterParagraphIndex?: number;
     afterHeadingIndex?: number;
   }) => Promise<boolean> | boolean;
+  onInsertHeading?: (
+    req: HeadingInsertRequest,
+  ) => Promise<boolean> | boolean;
   onEditHeading?: (req: HeadingEditRequest) => Promise<boolean> | boolean;
   onEditTitle?: (text: string) => Promise<boolean> | boolean;
   onEditList?: (req: ListEditRequest) => Promise<boolean> | boolean;
@@ -230,6 +238,7 @@ export function ArtifactRail({
   onEditTable,
   onEditParagraph,
   onInsertParagraph,
+  onInsertHeading,
   onEditHeading,
   onEditTitle,
   onEditList,
@@ -580,7 +589,10 @@ export function ArtifactRail({
         const rect = split.getBoundingClientRect();
         if (rect.width < 1) return;
         const dx = startX - ev.clientX;
-        latest = clampRailWidth(startPct + (dx / rect.width) * 100);
+        latest = clampRailWidthInSplit(
+          startPct + (dx / rect.width) * 100,
+          rect.width,
+        );
         onWidthChange(latest);
       };
       const onUp = (ev: PointerEvent) => {
@@ -658,7 +670,8 @@ export function ArtifactRail({
           ? undefined
           : {
               flex: "0 0 auto",
-              maxWidth: closing ? undefined : "min(780px, 72vw)",
+              /* No fixed px/vw cap — widthPct owns size; closing clears CSS max-width. */
+              maxWidth: closing ? "none" : undefined,
               overflow: "hidden",
             }
       }
@@ -690,12 +703,19 @@ export function ArtifactRail({
           ? { duration: 0 }
           : narrow
             ? { type: "spring", stiffness: 420, damping: 36, mass: 0.75 }
-            : {
-                width: { duration: 0.42, ease: [0.22, 1, 0.36, 1] },
-                minWidth: { duration: 0.42, ease: [0.22, 1, 0.36, 1] },
-                marginLeft: { duration: 0.42, ease: [0.22, 1, 0.36, 1] },
-                opacity: { duration: 0.28, ease: [0.22, 1, 0.36, 1] },
-              }
+            : dragging
+              ? {
+                  width: { duration: 0 },
+                  minWidth: { duration: 0 },
+                  marginLeft: { duration: 0 },
+                  opacity: { duration: 0 },
+                }
+              : {
+                  width: { duration: 0.42, ease: [0.22, 1, 0.36, 1] },
+                  minWidth: { duration: 0.42, ease: [0.22, 1, 0.36, 1] },
+                  marginLeft: { duration: 0.42, ease: [0.22, 1, 0.36, 1] },
+                  opacity: { duration: 0.28, ease: [0.22, 1, 0.36, 1] },
+                }
       }
       onUpdate={() => {
         if (!narrow && panelRef.current && deskOpen) {
@@ -718,8 +738,8 @@ export function ArtifactRail({
           role="separator"
           aria-orientation="vertical"
           aria-valuenow={widthPct}
-          aria-valuemin={34}
-          aria-valuemax={70}
+          aria-valuemin={RAIL_WIDTH_MIN}
+          aria-valuemax={RAIL_WIDTH_MAX}
           aria-label="Ширина панели. Двойной клик — сброс"
           onPointerDown={onResizePointerDown}
           onDoubleClick={resetWidth}
@@ -907,11 +927,6 @@ export function ArtifactRail({
                   const current =
                     (tab === "presentation" && link.kind === "pptx") ||
                     (tab === "slides" && link.kind === "deck_pdf");
-                  const label = link.disabled
-                    ? link.label
-                    : link.kind === "pptx"
-                      ? "Скачать PPTX"
-                      : "Скачать PDF";
                   if (link.disabled) {
                     return (
                       <button
@@ -921,7 +936,7 @@ export function ArtifactRail({
                         className="artifact-rail-dl is-stale"
                         onClick={() => openStalePrompt("deck")}
                       >
-                        {label}
+                        {link.label}
                       </button>
                     );
                   }
@@ -930,11 +945,11 @@ export function ArtifactRail({
                       key={link.kind}
                       href={link.href}
                       download
-                      title={link.title || label}
+                      title={link.title || link.label}
                       aria-current={current ? "true" : undefined}
                       className={`artifact-rail-dl${downloadsPulse ? " is-pulse" : ""}${current ? " is-current" : ""}`}
                     >
-                      {label}
+                      {link.label}
                     </a>
                   );
                 })
@@ -1058,6 +1073,7 @@ export function ArtifactRail({
                   onEditTable={onEditTable}
                   onEditParagraph={onEditParagraph}
                   onInsertParagraph={onInsertParagraph}
+                  onInsertHeading={onInsertHeading}
                   onEditHeading={onEditHeading}
                   onEditTitle={onEditTitle}
                   onEditList={onEditList}

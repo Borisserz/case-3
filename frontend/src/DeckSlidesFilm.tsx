@@ -104,7 +104,7 @@ export function DeckSlidesFilm({
               download
               className="deck-slides-film-dl"
             >
-              Скачать
+              Скачать PDF
             </a>
           ) : null}
         </div>

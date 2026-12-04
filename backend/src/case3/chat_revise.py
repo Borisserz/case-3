@@ -79,6 +79,18 @@ def _note(
 def _remembered(act: Any, say: str) -> dict[str, str] | None:
     import re
 
+    if act.op == "ask" and str(getattr(act, "brief", "") or "").startswith("chart_target"):
+        out: dict[str, str] = {
+            "op": "ask_chart_target",
+            "brief": str(getattr(act, "brief", "") or "chart_target"),
+        }
+        chart = str(getattr(act, "chart", "") or "").strip()
+        palette = str(getattr(act, "palette", "") or "").strip()
+        if chart:
+            out["chart"] = chart
+        if palette:
+            out["palette"] = palette
+        return out
     if act.op == "rewrite" and "Переписал" in say:
         section = str(getattr(act, "section", "") or "")
         found = re.search(r"«([^»]+)»", say)
@@ -110,6 +122,9 @@ def _remembered(act: Any, say: str) -> dict[str, str] | None:
             "Собираю ",
             "Ставлю ",
             "Сократил ",
+            "Перекрасил ",
+            "Делаю ",
+            "Поправил ",
         )
     ):
         return {"op": str(act.op)}
@@ -490,17 +505,19 @@ def try_chat_revise(
     )
     if batched is not None:
         return batched
-    act = resolve_act(
-        text,
-        bias=bias,
-        has_deck=has_deck,
-        has_report=has_report,
-        has_diagram=has_diagram,
-        has_chart=has_chart,
-        has_photo=has_photo,
-        last_section=str(edit.get("section") or ""),
-        last_op=str(edit.get("op") or ""),
-    )
+    act = _act_from_chart_target_reply(text, edit)
+    if act is None:
+        act = resolve_act(
+            text,
+            bias=bias,
+            has_deck=has_deck,
+            has_report=has_report,
+            has_diagram=has_diagram,
+            has_chart=has_chart,
+            has_photo=has_photo,
+            last_section=str(edit.get("section") or ""),
+            last_op=str(edit.get("op") or ""),
+        )
     if act.kind != "revise":
         # A ready sentence («презентации ещё нет») must reach the chat.
         # An empty talk act is a real question, so the model still answers.
@@ -685,11 +702,57 @@ def try_chat_revise(
     elif act.op == "recolor_charts" and act.palette:
         say = _recolor_charts(work_dir, act.palette) or say
     elif act.op == "recolor_hue" and act.palette:
-        say = _recolor_hue(work_dir, act.palette, act.chart) or say
+        if (
+            not (act.chart_at or act.slide or (act.title or "").startswith("все"))
+            and _needs_chart_pick(work_dir, text)
+        ):
+            from case3.chart_style import HUE_SAY
+
+            say = _ask_chart_target_say(
+                work_dir,
+                kind="hue",
+                label=HUE_SAY.get(act.palette, act.palette),
+            )
+            act = replace(act, op="ask", brief="chart_target_hue")
+        else:
+            say = (
+                _recolor_hue(
+                    work_dir,
+                    act.palette,
+                    act.chart,
+                    text,
+                    chart_at=int(act.chart_at or 0),
+                    slide=int(act.slide or 0),
+                    all_charts=bool(
+                        _wants_all_charts(text)
+                        or (act.title or "").startswith("все")
+                    ),
+                )
+                or say
+            )
     elif act.op == "recolor_series" and act.series_hues:
-        say = _recolor_series(work_dir, dict(act.series_hues), act.chart) or say
+        say = _recolor_series(work_dir, dict(act.series_hues), act.chart, text) or say
     elif act.op == "fade_chart":
-        say = _fade_charts(work_dir, text) or say
+        if (
+            not (act.chart_at or act.slide or (act.title or "").startswith("все"))
+            and _needs_chart_pick(work_dir, text)
+        ):
+            say = _ask_chart_target_say(work_dir, kind="fade", label="прозрачнее")
+            act = replace(act, op="ask", brief="chart_target_fade")
+        else:
+            say = (
+                _fade_charts(
+                    work_dir,
+                    text,
+                    chart_at=int(act.chart_at or 0),
+                    slide=int(act.slide or 0),
+                    all_charts=bool(
+                        _wants_all_charts(text)
+                        or (act.title or "").startswith("все")
+                    ),
+                )
+                or say
+            )
     elif act.op == "rewrite":
         say = _rewrite(work_dir, text, act) or say
     elif act.op == "delete_slide" and act.slide:
@@ -697,13 +760,25 @@ def try_chat_revise(
     elif act.op == "reorder_slide" and act.slide and act.slide_to:
         say = _reorder_slide(work_id, work_dir, act.slide, act.slide_to) or say
     elif act.op == "retype_charts" and act.chart:
-        say = _retype_charts(work_dir, act.chart) or say
+        say = _retype_charts(work_dir, act.chart, text) or say
+        if (say or "").startswith("Какой график"):
+            act = replace(act, op="ask", brief="chart_target")
     elif act.op == "retype_chart" and act.chart and act.chart_at:
         say = _retype_one(work_dir, act.chart, act.chart_at) or say
     elif act.op == "retype_chart" and act.chart and act.slide:
         say = _retype_on_slide(work_dir, act.chart, act.slide) or say
     elif act.op == "restyle_chart":
-        say = _restyle_charts(work_dir, text) or say
+        style_text = str(act.title or text or "")
+        if (
+            not (act.chart_at or act.slide or _wants_all_charts(style_text))
+            and _needs_chart_pick(work_dir, style_text)
+        ):
+            say = _ask_chart_target_say(work_dir, kind="restyle", label="иначе")
+            act = replace(
+                act, op="ask", brief="chart_target_restyle", section=style_text
+            )
+        else:
+            say = _restyle_charts(work_dir, style_text or text, act=act) or say
     elif act.op == "filter_chart" and act.items:
         say = _filter_charts(work_dir, text, act.items, act.brief or "keep") or say
     elif act.op == "rename_heading" and act.section and act.title:
@@ -1239,7 +1314,247 @@ def _retype_on_slide(out_dir: Path, chart_type: str, slide: int) -> str:
     return f"Меняю график на слайде {slide} на {label}. Числа те же.{_pdf_note(out_dir)}"
 
 
-def _retype_charts(out_dir: Path, chart_type: str) -> str:
+def _wants_all_charts(text: str | None) -> bool:
+    return bool(re.search(r"графики|все\s+график", text or "", re.IGNORECASE))
+
+
+def _needs_chart_pick(out_dir: Path, text: str | None) -> bool:
+    """True when several charts exist and the user did not name all/one."""
+    if _wants_all_charts(text):
+        return False
+    return len(_chart_ids(out_dir)) > 1
+
+
+def _chart_catalog(out_dir: Path) -> list[dict[str, Any]]:
+    """Numbered menu rows for ask-which-chart: id, slide?, label, type_say."""
+    from case3.chat_act import CHART_SAY
+
+    ids = _chart_ids(out_dir)
+    caps: dict[str, dict[str, str]] = {}
+    path = out_dir / "figures.json"
+    if path.is_file():
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            payload = {}
+        charts = payload.get("charts") if isinstance(payload, dict) else None
+        if isinstance(charts, list):
+            for chart in charts:
+                if not isinstance(chart, dict):
+                    continue
+                cid = str(chart.get("id") or "").strip()
+                if not cid:
+                    continue
+                caps[cid] = {
+                    "caption": str(chart.get("caption") or "").strip(),
+                    "type": str(chart.get("type") or "").strip(),
+                }
+    slide_of: dict[str, int] = {}
+    deck = out_dir / "slides" / "deck.json"
+    if deck.is_file():
+        try:
+            data = json.loads(deck.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            data = {}
+        slides = data.get("slides") if isinstance(data, dict) else None
+        if isinstance(slides, list):
+            for i, row in enumerate(slides, start=1):
+                if not isinstance(row, dict):
+                    continue
+                for key in ("chart_id", "media_id"):
+                    mid = str(row.get(key) or "").strip()
+                    if mid.startswith("cht_") and mid not in slide_of:
+                        slide_of[mid] = i
+    rows: list[dict[str, Any]] = []
+    for cid in ids:
+        meta = caps.get(cid) or {}
+        ctype = str(meta.get("type") or "")
+        caption = str(meta.get("caption") or "").strip() or cid
+        rows.append(
+            {
+                "id": cid,
+                "slide": int(slide_of.get(cid) or 0),
+                "label": caption,
+                "type": ctype,
+                "type_say": CHART_SAY.get(ctype, ctype or "график"),
+            }
+        )
+    return rows
+
+
+def _ask_chart_target_say(
+    out_dir: Path, *, kind: str, label: str
+) -> str:
+    """RU menu: which chart to edit. ``kind`` is retype|hue|fade|restyle."""
+    _ = kind
+    rows = _chart_catalog(out_dir)
+    if not rows:
+        return "Графиков в этом материале нет."
+    lines = [f"Какой график сделать {label}?"]
+    for i, row in enumerate(rows, start=1):
+        bit = f"{i} — "
+        if row.get("slide"):
+            bit += f"слайд {row['slide']} · "
+        bit += f"{row['label']} ({row['type_say']})"
+        lines.append(bit)
+    lines.append("Или напиши «все».")
+    return "\n".join(lines)
+
+
+def _parse_chart_target_reply(text: str | None) -> dict[str, Any] | None:
+    """Short picker after ask_chart_target: number, ordinal, slide, or all."""
+    from case3.chat_act import _slide_number_named, chart_at
+
+    raw = (text or "").strip()
+    if not raw or len(raw) > 80:
+        return None
+    # New artifact / off-topic — not a picker.
+    if re.search(
+        r"отч[её]т|презентац|схем|раздел|абзац",
+        raw,
+        re.IGNORECASE,
+    ) and not re.search(r"слайд|график", raw, re.IGNORECASE):
+        return None
+    if re.fullmatch(r"все", raw, re.IGNORECASE):
+        return {"all": True}
+    if re.fullmatch(r"\d{1,2}", raw):
+        n = int(raw)
+        return {"chart_at": n} if 1 <= n <= 24 else None
+    for stem, index in (
+        ("перв", 1),
+        ("втор", 2),
+        ("трет", 3),
+        ("четвер", 4),
+        ("пят", 5),
+    ):
+        if re.fullmatch(rf"{stem}\w*(?:\s+график\w*)?", raw, re.IGNORECASE):
+            return {"chart_at": index}
+    slide = _slide_number_named(raw)
+    if slide:
+        return {"slide": slide}
+    index = chart_at(raw)
+    if index:
+        return {"chart_at": index}
+    if re.fullmatch(r"все\s+график\w*", raw, re.IGNORECASE):
+        return {"all": True}
+    return None
+
+
+def _act_from_chart_target_reply(
+    text: str,
+    edit: dict[str, Any],
+) -> Any | None:
+    """Build a revise act when the user answers the which-chart ask."""
+    from case3.chat_act import CHART_SAY, ChatAct
+
+    if str(edit.get("op") or "") != "ask_chart_target":
+        return None
+    picked = _parse_chart_target_reply(text)
+    if not picked:
+        return None
+    brief = str(edit.get("brief") or "chart_target")
+    chart = str(edit.get("chart") or "").strip()
+    palette = str(edit.get("palette") or "").strip()
+
+    if brief in {"chart_target", "retype", "chart_target_retype"} and chart:
+        label = CHART_SAY.get(chart, chart)
+        if picked.get("all"):
+            return ChatAct(
+                kind="revise",
+                op="retype_charts",
+                chart=chart,
+                say=f"Меняю графики на {label}. Числа те же.",
+            )
+        if picked.get("slide"):
+            return ChatAct(
+                kind="revise",
+                op="retype_chart",
+                chart=chart,
+                slide=int(picked["slide"]),
+                say=f"Меняю график на слайде {picked['slide']} на {label}. Числа те же.",
+            )
+        if picked.get("chart_at"):
+            return ChatAct(
+                kind="revise",
+                op="retype_chart",
+                chart=chart,
+                chart_at=int(picked["chart_at"]),
+                say=f"Меняю график {picked['chart_at']} на {label}. Числа те же.",
+            )
+
+    if brief in {"chart_target_hue", "hue"} and palette:
+        from case3.chart_style import HUE_SAY
+
+        label = HUE_SAY.get(palette, palette)
+        say = f"Перекрашиваю график в {label}. Числа те же."
+        if picked.get("all"):
+            return ChatAct(
+                kind="revise",
+                op="recolor_hue",
+                palette=palette,
+                chart=chart,
+                title="все графики",
+                say=say,
+            )
+        if picked.get("slide"):
+            return ChatAct(
+                kind="revise",
+                op="recolor_hue",
+                palette=palette,
+                chart=chart,
+                slide=int(picked["slide"]),
+                say=say,
+            )
+        if picked.get("chart_at"):
+            return ChatAct(
+                kind="revise",
+                op="recolor_hue",
+                palette=palette,
+                chart=chart,
+                chart_at=int(picked["chart_at"]),
+                say=say,
+            )
+
+    if brief in {"chart_target_fade", "fade"}:
+        if picked.get("all"):
+            return ChatAct(
+                kind="revise",
+                op="fade_chart",
+                title="все графики",
+                say="Делаю заливку прозрачнее. Числа и тип те же.",
+            )
+        if picked.get("slide") or picked.get("chart_at"):
+            return ChatAct(
+                kind="revise",
+                op="fade_chart",
+                slide=int(picked.get("slide") or 0),
+                chart_at=int(picked.get("chart_at") or 0),
+                say="Делаю заливку прозрачнее. Числа и тип те же.",
+            )
+
+    if brief in {"chart_target_restyle", "restyle"}:
+        style = str(edit.get("section") or text)
+        if picked.get("all"):
+            return ChatAct(
+                kind="revise",
+                op="restyle_chart",
+                title="все графики " + style,
+                say="Меняю график по твоей фразе. Числа те же.",
+            )
+        return ChatAct(
+            kind="revise",
+            op="restyle_chart",
+            title=style,
+            slide=int(picked.get("slide") or 0),
+            chart_at=int(picked.get("chart_at") or 0),
+            say="Меняю график по твоей фразе. Числа те же.",
+        )
+
+    return None
+
+
+def _retype_charts(out_dir: Path, chart_type: str, text: str = "") -> str:
+    """Change chart type. One chart → apply; ≥2 unnamed → ask; «все» → every id."""
     from case3.chart_edit import ChartEditError, edit_chart_in_run
     from case3.chat_act import CHART_SAY
 
@@ -1247,8 +1562,12 @@ def _retype_charts(out_dir: Path, chart_type: str) -> str:
     ids = _chart_ids(out_dir)
     if not ids:
         return "Графиков в этом материале нет."
+    all_of_them = _wants_all_charts(text)
+    if not all_of_them and len(ids) > 1:
+        return _ask_chart_target_say(out_dir, kind="retype", label=label)
+    targets = ids if all_of_them else ids
     formats = {"pdf", "docx"} if any(out_dir.glob("*.tex")) else set()
-    for chart_id in ids:
+    for chart_id in targets:
         try:
             edit_chart_in_run(
                 out_dir,
@@ -1260,7 +1579,9 @@ def _retype_charts(out_dir: Path, chart_type: str) -> str:
             return _friendly_chart_edit_error(exc)
         if not _type_landed(out_dir, chart_id, chart_type):
             return "Тип не сменился, картинка осталась прежней."
-    return f"Меняю графики на {label}. Числа те же.{_pdf_note(out_dir)}"
+    if all_of_them and len(targets) > 1:
+        return f"Меняю графики на {label}. Числа те же.{_pdf_note(out_dir)}"
+    return f"Меняю график на {label}. Числа те же.{_pdf_note(out_dir)}"
 
 
 def _filter_charts(
@@ -1325,14 +1646,54 @@ def _filter_charts(
     return "Этих подписей на графике нет, картинка осталась прежней."
 
 
-def _restyle_charts(out_dir: Path, text: str) -> str:
+def _resolve_edit_chart_ids(
+    out_dir: Path,
+    *,
+    text: str = "",
+    chart_at: int = 0,
+    slide: int = 0,
+    all_charts: bool = False,
+) -> list[str]:
+    """Pick target chart ids for hue/fade/restyle after ask or named scope."""
+    ids = _chart_ids(out_dir)
+    if not ids:
+        return []
+    if all_charts or _wants_all_charts(text):
+        return ids
+    if slide:
+        cid = _chart_id_on_slide(out_dir, slide)
+        return [cid] if cid else []
+    if chart_at:
+        if 1 <= chart_at <= len(ids):
+            return [ids[chart_at - 1]]
+        return []
+    return ids if len(ids) == 1 else ids[-1:]
+
+
+def _restyle_charts(
+    out_dir: Path, text: str, act: Any | None = None
+) -> str:
     """Hand the user's sentence to the chart editor. Numbers stay, then the file rebuilds."""
     from case3.chart_edit import ChartEditError, edit_chart_in_run
 
     ids = _chart_ids(out_dir)
     if not ids:
         return "Графиков в этом материале нет."
-    targets = ids if re.search(r"графики|все\s+график", text or "", re.IGNORECASE) else ids[-1:]
+    chart_at = int(getattr(act, "chart_at", 0) or 0) if act is not None else 0
+    slide = int(getattr(act, "slide", 0) or 0) if act is not None else 0
+    targets = _resolve_edit_chart_ids(
+        out_dir,
+        text=text,
+        chart_at=chart_at,
+        slide=slide,
+        all_charts=_wants_all_charts(text),
+    )
+    if not targets:
+        if slide:
+            return f"На слайде {slide} нет графика."
+        if chart_at:
+            return f"Графика {chart_at} нет. Сейчас их {len(ids)}."
+        return "Графиков в этом материале нет."
     formats = {"pdf", "docx"} if any(out_dir.glob("*.tex")) else set()
     for chart_id in targets:
         try:
@@ -2718,27 +3079,70 @@ def _slide_bullets(run_id: str, out_dir: Path, index: int, items: tuple[str, ...
     return f"Ставлю на слайд {index} пункты: {shown}."
 
 
-def _fade_charts(out_dir: Path, text: str) -> str:
+def _fade_charts(
+    out_dir: Path,
+    text: str,
+    *,
+    chart_at: int = 0,
+    slide: int = 0,
+    all_charts: bool = False,
+) -> str:
     from case3.chart_edit import ChartEditError, fade_charts_in_run
 
-    all_of_them = bool(re.search(r"графики|все\s+график", text or "", re.IGNORECASE))
+    all_of_them = all_charts or _wants_all_charts(text)
+    targets = _resolve_edit_chart_ids(
+        out_dir,
+        text=text,
+        chart_at=chart_at,
+        slide=slide,
+        all_charts=all_of_them,
+    )
     formats = {"pdf", "docx"} if any(out_dir.glob("*.tex")) else set()
     try:
-        fade_charts_in_run(out_dir, all_charts=all_of_them, formats=formats)
+        fade_charts_in_run(
+            out_dir,
+            all_charts=all_of_them and not (chart_at or slide),
+            chart_ids=None if all_of_them and not (chart_at or slide) else targets,
+            formats=formats,
+        )
     except ChartEditError as exc:
         return _friendly_chart_edit_error(exc)
     note = " PDF и DOCX тоже." if formats else ""
     return f"Делаю заливку прозрачнее. Числа и тип те же.{note}"
 
 
-def _recolor_hue(out_dir: Path, hue: str, chart_type: str = "") -> str:
+def _recolor_hue(
+    out_dir: Path,
+    hue: str,
+    chart_type: str = "",
+    text: str = "",
+    *,
+    chart_at: int = 0,
+    slide: int = 0,
+    all_charts: bool = False,
+) -> str:
     from case3.chart_edit import ChartEditError, paint_hue_charts_in_run
     from case3.chart_style import HUE_SAY
 
     label = HUE_SAY.get(hue, hue)
+    all_of_them = all_charts or _wants_all_charts(text)
+    targets = _resolve_edit_chart_ids(
+        out_dir,
+        text=text,
+        chart_at=chart_at,
+        slide=slide,
+        all_charts=all_of_them,
+    )
     formats = {"pdf", "docx"} if any(out_dir.glob("*.tex")) else set()
     try:
-        paint_hue_charts_in_run(out_dir, hue, chart_type=chart_type, formats=formats)
+        paint_hue_charts_in_run(
+            out_dir,
+            hue,
+            chart_type=chart_type,
+            formats=formats,
+            all_charts=all_of_them and not (chart_at or slide),
+            chart_ids=None if all_of_them and not (chart_at or slide) else targets,
+        )
     except ChartEditError as exc:
         return _friendly_chart_edit_error(exc)
     if formats:
@@ -2747,15 +3151,23 @@ def _recolor_hue(out_dir: Path, hue: str, chart_type: str = "") -> str:
 
 
 def _recolor_series(
-    out_dir: Path, mapping: dict[str, str], chart_type: str = ""
+    out_dir: Path,
+    mapping: dict[str, str],
+    chart_type: str = "",
+    text: str = "",
 ) -> str:
     from case3.chart_edit import ChartEditError, paint_series_hues_charts_in_run
     from case3.chart_style import HUE_SAY
 
+    all_of_them = bool(re.search(r"графики|все\s+график", text or "", re.IGNORECASE))
     formats = {"pdf", "docx"} if any(out_dir.glob("*.tex")) else set()
     try:
         paint_series_hues_charts_in_run(
-            out_dir, mapping, chart_type=chart_type, formats=formats
+            out_dir,
+            mapping,
+            chart_type=chart_type,
+            formats=formats,
+            all_charts=all_of_them,
         )
     except ChartEditError as exc:
         return _friendly_chart_edit_error(exc)

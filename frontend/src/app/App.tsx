@@ -46,7 +46,7 @@ import { loadOpenChat } from "../domain/openChat";
 import { carriedArtifactId, memoryStripLine } from "../domain/memoryStrip";
 import { ChatMessages } from "../ChatMessages";
 import { ChartsQa } from "../lazyChartsQa";
-import { IconPanelRight } from "../icons";
+import { IconHelp, IconPanelRight } from "../icons";
 import { useLiberEdits } from "./useLiberEdits";
 import { useMakePresentation } from "./useMakePresentation";
 import { useResumeFailedRun } from "./useResumeFailedRun";
@@ -78,6 +78,7 @@ import { useStopGeneration } from "./useStopGeneration";
 import { useLiberToast } from "./useLiberToast";
 import { LiberToastBar } from "./LiberToastBar";
 import { applyDiagramsUpdate } from "./applyDiagramsUpdate";
+import { useBrowseDuringGenerate } from "./useBrowseDuringGenerate";
 import { useReportHistory } from "./useReportHistory";
 import { DeckStyleSheet } from "../DeckStyleSheet";
 import {
@@ -88,6 +89,7 @@ import {
   FALLBACK_DECK_PACKS,
 } from "../deckStyle";
 import { starterPromptForStructure } from "../deckTemplates";
+import { HelpModal } from "../HelpModal";
 import { SettingsModal } from "../SettingsModal";
 import { Sidebar } from "../Sidebar";
 import { useLiberDevPreviews } from "../useLiberDevPreviews";
@@ -165,6 +167,7 @@ export default function App() {
     useState<DeckThemePackInfo[]>(FALLBACK_DECK_PACKS);
   const [, setHasStoredReport] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   // history / folders / sidebar → useReportHistory (below, after busy)
   /** Text of attached .txt/.md for Source tab / plaque. */
   const [sourceDraft, setSourceDraft] = useState<SourceDraft | null>(null);
@@ -231,6 +234,49 @@ export default function App() {
   }, [setActiveArtifact, setRailCollapsed, setRailExiting]);
 
   const {
+    generatingHeadId,
+    browsingAway,
+    awayHint,
+    setMsgsRouted,
+    setChatTitleRouted,
+    openReportArtifactRouted,
+    getLiveMsgs,
+    markGenerating,
+    updateGeneratingHead,
+    clearGenerating,
+    parkBeforeLeave,
+    tryRestoreLiveChat,
+    onViewingChat,
+    jumpToGenerating,
+  } = useBrowseDuringGenerate({
+    msgs,
+    setMsgs,
+    chatTitle,
+    setChatTitle,
+    sourceDraft,
+    setSourceDraft,
+    showToast,
+    openReportArtifact,
+    setActiveArtifact,
+    setRailExiting,
+    setRailCollapsed,
+  });
+
+  const setBusyRouted = useCallback<typeof setBusy>(
+    (update) => {
+      setBusy((prev) => {
+        const next = typeof update === "function" ? update(prev) : update;
+        if (next === prev) return prev;
+        // Sync refs immediately so a fast history click can park the live chat.
+        if (next) markGenerating(loadOpenChat());
+        else clearGenerating();
+        return next;
+      });
+    },
+    [clearGenerating, markGenerating],
+  );
+
+  const {
     sidebarCollapsed,
     setSidebarCollapsed,
     history,
@@ -245,13 +291,26 @@ export default function App() {
     deleteChat,
   } = useReportHistory({
     busy,
+    // Hydrate the visible desk only — never the parked generating session.
     setMsgs,
     setChatTitle,
     showToast,
     openReportArtifact,
     onResetSurface: resetSurfaceForHistory,
     onRestoreSource: setSourceDraft,
+    onParkBeforeLeave: parkBeforeLeave,
+    tryRestoreLiveChat,
+    onViewingChat,
+    onRememberTitle: (title) => setChatTitleRouted(title),
   });
+
+  const rememberRunLive = useCallback(
+    (result: Parameters<typeof rememberRun>[0]) => {
+      if (result.run_id) updateGeneratingHead(result.run_id);
+      rememberRun(result);
+    },
+    [rememberRun, updateGeneratingHead],
+  );
 
   const memoryLine = useMemo(() => {
     let turn = 0;
@@ -317,6 +376,7 @@ export default function App() {
     editParagraph,
     insertParagraph,
     editHeading,
+    insertHeading,
     editTitle,
     editList,
     undoLastEdit,
@@ -344,8 +404,8 @@ export default function App() {
   const stopGeneration = useStopGeneration({
     stopping,
     setStopping,
-    setBusy,
-    setMsgs,
+    setBusy: setBusyRouted,
+    setMsgs: setMsgsRouted,
     cancelRequestedRef,
     activeRunIdRef,
     pendingBotIdRef,
@@ -353,8 +413,8 @@ export default function App() {
 
   const makePresentation = useMakePresentation({
     deckStyle,
-    setMsgs,
-    setBusy,
+    setMsgs: setMsgsRouted,
+    setBusy: setBusyRouted,
     setRailExiting,
     setRailCollapsed,
     setActiveArtifact,
@@ -365,7 +425,7 @@ export default function App() {
   });
 
 
-  const { startNewReport } = useReportSession({
+  const { startNewReport: startNewReportBase } = useReportSession({
     setMsgs,
     setChatTitle,
     setChat,
@@ -380,17 +440,25 @@ export default function App() {
     chatRef,
   });
 
+  const startNewReport = useCallback(
+    (options?: { keepSource?: boolean; carryRunId?: string }) => {
+      onViewingChat("");
+      startNewReportBase(options);
+    },
+    [onViewingChat, startNewReportBase],
+  );
+
   const resumeFailedRun = useResumeFailedRun({
     busy,
-    setBusy,
+    setBusy: setBusyRouted,
     setStopping,
-    setMsgs,
-    setChatTitle,
+    setMsgs: setMsgsRouted,
+    setChatTitle: setChatTitleRouted,
     setHasStoredReport,
     cancelRequestedRef,
     activeRunIdRef,
-    rememberRun,
-    openReportArtifact,
+    rememberRun: rememberRunLive,
+    openReportArtifact: openReportArtifactRouted,
   });
 
   const paradeHint = paradeHintFromHealth(health);
@@ -423,7 +491,7 @@ export default function App() {
       chartPalette,
       chatRef,
       setChat,
-      setChatTitle,
+      setChatTitle: setChatTitleRouted,
       setFile,
       setSourceDraft,
       setPlaqueDismissed,
@@ -433,8 +501,9 @@ export default function App() {
       health,
       imageChip,
       msgs,
-      setMsgs,
-      setBusy,
+      setMsgs: setMsgsRouted,
+      getLiveMsgs,
+      setBusy: setBusyRouted,
       setStopping,
       setHasStoredReport,
       setToast,
@@ -447,8 +516,8 @@ export default function App() {
       cancelRequestedRef,
       activeRunIdRef,
       pendingBotIdRef,
-      rememberRun,
-      openReportArtifact,
+      rememberRun: rememberRunLive,
+      openReportArtifact: openReportArtifactRouted,
       openDiagramArtifact,
       makePresentation,
     },
@@ -976,6 +1045,7 @@ export default function App() {
           }}
           onSettings={() => setSettingsOpen(true)}
           busy={busy}
+          generatingRunId={generatingHeadId}
         />
 
         <div className="shell-column">
@@ -986,6 +1056,15 @@ export default function App() {
               <div
                 className={`desk chat-desk${msgs.length === 0 ? " is-empty-home" : ""}`}
               >
+                <button
+                  type="button"
+                  className="chat-help-btn"
+                  title="Как пользоваться"
+                  aria-label="Как пользоваться Inspectra"
+                  onClick={() => setHelpOpen(true)}
+                >
+                  <IconHelp size={18} />
+                </button>
                 <ChatMessages
                   msgs={msgs}
                   reduceMotion={reduceMotion}
@@ -1054,7 +1133,11 @@ export default function App() {
                   busy={busy}
                   stopping={stopping}
                   canSend={canSend}
-                  onStop={stopGeneration}
+                  onStop={browsingAway ? undefined : stopGeneration}
+                  awayHint={awayHint}
+                  onJumpToGenerating={
+                    browsingAway ? jumpToGenerating : undefined
+                  }
                   chat={chat}
                   attachPhotos={attachPhotos}
                   onPreviewPhoto={openUserPhoto}
@@ -1382,6 +1465,18 @@ export default function App() {
                         )
                     : undefined
                 }
+                onInsertHeading={
+                  railArtifact.kind === "report" &&
+                  activeReport &&
+                  activeReport.run_id
+                    ? (req) =>
+                        insertHeading(
+                          railArtifact.msgId,
+                          activeReport.run_id,
+                          req,
+                        )
+                    : undefined
+                }
                 onEditHeading={
                   railArtifact.kind === "report" &&
                   activeReport &&
@@ -1527,6 +1622,8 @@ export default function App() {
           onSave={saveSourceRead}
         />
       ) : null}
+
+      <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
 
       <SettingsModal
         open={settingsOpen}

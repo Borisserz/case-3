@@ -31,7 +31,12 @@ from case3.diagram_edit import (
 )
 from case3.figure_edit import FigureEditError, edit_figure_in_run
 from case3.llm_client import LLMClient, LLMConfig, LLMConfigError, LLMError
-from case3.heading_edit import HeadingEditError, edit_heading_in_run, edit_title_in_run
+from case3.heading_edit import (
+    HeadingEditError,
+    edit_heading_in_run,
+    edit_title_in_run,
+    insert_heading_in_run,
+)
 from case3.list_edit import ListEditError, edit_list_in_run
 from case3.paragraph_edit import (
     ParagraphEditError,
@@ -138,6 +143,16 @@ class HeadingEditBody(BaseModel):
     """Plain title replace → patch TeX section/subsection → rebuild."""
 
     text: str = Field(default="")
+    formats: str = Field(default="both")
+
+
+class HeadingInsertBody(BaseModel):
+    """Insert new section/subsection → patch TeX → rebuild PDF/DOCX."""
+
+    text: str = Field(default="")
+    after_paragraph_index: int | None = Field(default=None)
+    after_heading_index: int | None = Field(default=None)
+    level: int | None = Field(default=None, ge=1, le=3)
     formats: str = Field(default="both")
 
 
@@ -816,6 +831,44 @@ async def insert_run_paragraph(
         },
     )
 
+
+
+@router.post("/api/runs/{run_id}/headings/insert")
+async def insert_run_heading(
+    run_id: str, body: HeadingInsertBody
+) -> dict[str, Any]:
+    """Insert a new section/subsection into TeX and rebuild PDF/DOCX."""
+    out_dir = resolve_run_dir(run_id)
+    fmt_set = formats_from_edit_body(body.formats)
+
+    try:
+        result = await asyncio.to_thread(
+            partial(
+                insert_heading_in_run,
+                out_dir,
+                text=str(body.text or ""),
+                after_paragraph_index=body.after_paragraph_index,
+                after_heading_index=body.after_heading_index,
+                level=body.level,
+                formats=fmt_set,
+            )
+        )
+    except HeadingEditError as exc:
+        raise HTTPException(400, detail=str(exc)) from exc
+    except RenderError as exc:
+        raise HTTPException(500, detail=str(exc)) from exc
+
+    return edit_response_envelope(
+        run_id=run_id,
+        out_dir=out_dir,
+        result=result,
+        extra={
+            "after_paragraph_index": body.after_paragraph_index,
+            "after_heading_index": body.after_heading_index,
+            "level": result.get("level"),
+            "text": result.get("text"),
+        },
+    )
 
 
 @router.post("/api/runs/{run_id}/headings/{heading_index}/edit")

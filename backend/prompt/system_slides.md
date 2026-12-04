@@ -108,6 +108,8 @@ Sketch only — **Layout guide** below is the authority for every layout’s fie
 
 {{CHART_IDS}}
 
+When the list has **2+** chart ids: place **each** unused `cht_*` on its own `chart_hero` or `chart_split` before closing. Do not stop after the first chart if more ids remain. Prefer insight captions that differ by series (region vs channel vs trend).
+
 # Premium craft (Julius-grade twin)
 
 1. **Chart insight caption:** every `chart_hero` / `chart_split` needs a `caption` that states the takeaway in one line (numbers ⊆ Source). Not «Source» / «Данные» / empty. Example: «Выручка растёт быстрее spend — Jan=100».

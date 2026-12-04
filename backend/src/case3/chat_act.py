@@ -2676,11 +2676,20 @@ def resolve_act(
                 slide=slide,
                 say=f"Меняю график на слайде {slide} на {CHART_SAY[chart]}. Числа те же.",
             )
+        # Bare type change → last chart (executor). Plural / «все» → every cht_*.
+        all_charts = bool(re.search(r"графики|все\s+график", raw, re.IGNORECASE))
+        if all_charts:
+            return ChatAct(
+                kind="revise",
+                op="retype_charts",
+                chart=chart,
+                say=f"Меняю графики на {CHART_SAY[chart]}. Числа те же.",
+            )
         return ChatAct(
             kind="revise",
             op="retype_charts",
             chart=chart,
-            say=f"Меняю графики на {CHART_SAY[chart]}. Числа те же.",
+            say=f"Меняю график на {CHART_SAY[chart]}. Числа те же.",
         )
 
     if has_chart and not _explicit_new_artifact(raw):

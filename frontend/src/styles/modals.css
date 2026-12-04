@@ -463,6 +463,198 @@
     0 3px 10px color-mix(in srgb, var(--primary) 18%, transparent);
 }
 
+/* ——— Help guide modal ——— */
+.help-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1250;
+  display: grid;
+  place-items: center;
+  padding: 1.25rem;
+  background:
+    color-mix(in srgb, var(--primary) 14%, rgba(20, 22, 18, 0.28));
+  backdrop-filter: blur(10px) saturate(0.92);
+  -webkit-backdrop-filter: blur(10px) saturate(0.92);
+  animation: lb-fade 0.2s ease-out;
+}
+
+.help-modal-sheet {
+  width: min(560px, 100%);
+  max-height: min(88vh, 820px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 17px;
+  border: 1px solid color-mix(in srgb, var(--border) 88%, var(--primary));
+  background:
+    radial-gradient(ellipse 90% 48% at 0% 0%, rgba(18, 18, 18, 0.04), transparent 58%),
+    var(--sheet);
+  box-shadow: var(--shadow-lift);
+  overflow: hidden;
+  animation: report-in 0.35s var(--ease-out);
+}
+
+.help-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1.05rem 1.15rem 0.75rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 85%, transparent);
+}
+
+.help-modal-eyebrow {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.07em;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.help-modal-title {
+  margin: 0.18rem 0 0;
+  font-family: var(--serif);
+  font-size: 1.28rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.help-modal-x {
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid color-mix(in srgb, var(--rule) 90%, transparent);
+  border-radius: 10px;
+  background: transparent;
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+  color: var(--muted-2);
+  flex-shrink: 0;
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+
+.help-modal-x:hover {
+  background: color-mix(in srgb, var(--surface-3) 55%, var(--sheet));
+  border-color: color-mix(in srgb, var(--border-strong) 70%, transparent);
+  color: var(--ink-2);
+}
+
+.help-modal-toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0.65rem 1.15rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 85%, transparent);
+  background: color-mix(in srgb, var(--paper) 35%, var(--sheet));
+}
+
+.help-modal-toc-btn {
+  border: 1px solid color-mix(in srgb, var(--primary) 22%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--secondary) 70%, var(--sheet));
+  color: var(--primary);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.28rem 0.65rem;
+  cursor: pointer;
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.help-modal-toc-btn:hover {
+  background: var(--secondary-hover);
+  border-color: color-mix(in srgb, var(--primary) 42%, var(--border));
+  color: var(--primary-hover);
+}
+
+.help-modal-body {
+  overflow: auto;
+  padding: 0.85rem 1.15rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  scroll-behavior: smooth;
+}
+
+.help-block {
+  scroll-margin-top: 0.5rem;
+}
+
+.help-block-title {
+  margin: 0 0 0.45rem;
+  font-family: var(--serif);
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+
+.help-block-p {
+  margin: 0 0 0.55rem;
+  font-size: 0.92rem;
+  line-height: 1.55;
+  color: var(--ink-2, var(--ink));
+}
+
+.help-block-p:last-child {
+  margin-bottom: 0;
+}
+
+.help-block-list {
+  margin: 0.15rem 0 0;
+  padding: 0 0 0 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--ink-2, var(--ink));
+}
+
+.help-block-list li::marker {
+  color: color-mix(in srgb, var(--primary) 70%, var(--muted));
+}
+
+.help-modal-foot {
+  padding: 0.7rem 1.15rem 0.95rem;
+  border-top: 1px solid color-mix(in srgb, var(--rule) 85%, transparent);
+  background: color-mix(in srgb, var(--paper) 42%, var(--sheet));
+}
+
+.help-modal-done {
+  width: 100%;
+  border: 1px solid color-mix(in srgb, var(--primary) 18%, transparent);
+  border-radius: 12px;
+  min-height: 2.5rem;
+  background: color-mix(in srgb, var(--primary) 94%, var(--sheet));
+  color: var(--on-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow:
+    0 1px 0 color-mix(in srgb, var(--on-primary) 14%, transparent) inset,
+    0 2px 8px color-mix(in srgb, var(--primary) 14%, transparent);
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.help-modal-done:hover {
+  background: var(--primary-hover);
+  border-color: color-mix(in srgb, var(--primary-hover) 28%, transparent);
+  box-shadow:
+    0 1px 0 color-mix(in srgb, var(--on-primary) 10%, transparent) inset,
+    0 3px 10px color-mix(in srgb, var(--primary) 18%, transparent);
+}
+
 @media (max-width: 520px) {
   .composer-inner-bar {
     gap: 0.28rem;

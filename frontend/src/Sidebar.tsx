@@ -42,6 +42,8 @@ type Props = {
   onDeleteChat: (runId: string) => void;
   onSettings: () => void;
   busy?: boolean;
+  /** History head currently generating — show pulse; row stays clickable. */
+  generatingRunId?: string | null;
 };
 
 function formatMeta(savedAt: number): string {
@@ -61,6 +63,7 @@ function HistoryRow({
   onMoveToFolder,
   onDelete,
   busy,
+  generating = false,
 }: {
   item: HistoryItem;
   folders: HistoryFolder[];
@@ -69,22 +72,33 @@ function HistoryRow({
   onMoveToFolder: (folderId: string | null) => void;
   onDelete: () => void;
   busy: boolean;
+  generating?: boolean;
 }) {
   const [menu, setMenu] = useState(false);
   const confirm = useConfirm();
   return (
-    <li className={`liber-hist-row${item.pinned ? " is-pinned" : ""}`}>
+    <li
+      className={`liber-hist-row${item.pinned ? " is-pinned" : ""}${generating ? " is-generating" : ""}`}
+    >
       <button
         type="button"
         className="liber-sidebar-history-item"
         onClick={onOpen}
         title={item.title}
-        disabled={busy}
       >
         {item.pinned ? (
           <IconPin size={12} className="liber-hist-pin-mark" />
         ) : null}
-        <span className="liber-sidebar-history-title">{item.title}</span>
+        <span className="liber-sidebar-history-title">
+          {generating ? (
+            <span
+              className="liber-hist-gen-dot"
+              aria-label="Идёт ответ"
+              title="Идёт ответ"
+            />
+          ) : null}
+          {item.title}
+        </span>
         <span className="liber-sidebar-history-meta">
           {formatMeta(item.savedAt)}
         </span>
@@ -188,6 +202,7 @@ function FolderBlock({
   onRename,
   onDelete,
   busy,
+  generatingRunId = null,
 }: {
   title: string;
   items: HistoryItem[];
@@ -201,6 +216,7 @@ function FolderBlock({
   onRename: (name: string) => void;
   onDelete: () => void;
   busy: boolean;
+  generatingRunId?: string | null;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const [renaming, setRenaming] = useState(false);
@@ -295,6 +311,7 @@ function FolderBlock({
                 item={h}
                 folders={folders}
                 busy={busy}
+                generating={Boolean(generatingRunId && h.runId === generatingRunId)}
                 onOpen={() => onOpenHistory(h)}
                 onTogglePin={() => onTogglePin(h.runId)}
                 onMoveToFolder={(fid) => onMoveToFolder(h.runId, fid)}
@@ -333,6 +350,7 @@ export function Sidebar({
   onDeleteChat,
   onSettings,
   busy = false,
+  generatingRunId = null,
 }: Props) {
   const [creating, setCreating] = useState(false);
   const [folderName, setFolderName] = useState("");
@@ -424,6 +442,9 @@ export function Sidebar({
                         item={h}
                         folders={folders}
                         busy={busy}
+                        generating={Boolean(
+                          generatingRunId && h.runId === generatingRunId,
+                        )}
                         onOpen={() => onOpenHistory(h)}
                         onTogglePin={() => onTogglePin(h.runId)}
                         onMoveToFolder={(fid) => onMoveToFolder(h.runId, fid)}
@@ -511,6 +532,7 @@ export function Sidebar({
                           onRename={(name) => onRenameFolder(f.id, name)}
                           onDelete={() => onDeleteFolder(f.id)}
                           busy={busy}
+                          generatingRunId={generatingRunId}
                         />
                       );
                     })}
@@ -528,6 +550,9 @@ export function Sidebar({
                         item={h}
                         folders={folders}
                         busy={busy}
+                        generating={Boolean(
+                          generatingRunId && h.runId === generatingRunId,
+                        )}
                         onOpen={() => onOpenHistory(h)}
                         onTogglePin={() => onTogglePin(h.runId)}
                         onMoveToFolder={(fid) => onMoveToFolder(h.runId, fid)}

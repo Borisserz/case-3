@@ -442,11 +442,15 @@ def _reserve_media_beats(
 
     Swaps filler layouts so ``ensure_deck_charts`` does not append a spare
     slide, and so attached ``usr_*`` photos have a ``media_*`` beat to fill.
+    When several cht_* exist, reserve multiple chart beats (not just one).
     """
     out = list(beats)
     need: list[str] = []
-    if n_charts > 0 and not any(b in ("chart_hero", "chart_split") for b in out):
-        need.append("chart_hero")
+    have_charts = sum(1 for b in out if b in ("chart_hero", "chart_split"))
+    # Leave room for title/closing/story; still prefer denser chart coverage.
+    want_charts = min(max(0, int(n_charts)), 5, max(0, len(out) - 3))
+    for i in range(max(0, want_charts - have_charts)):
+        need.append("chart_hero" if i % 2 == 0 else "chart_split")
     have_media = sum(1 for b in out if b in ("media_hero", "media_split"))
     for i in range(max(0, min(n_figs, 5) - have_media)):
         need.append("media_hero" if i % 2 == 0 else "media_split")

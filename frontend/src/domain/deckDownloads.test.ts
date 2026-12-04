@@ -13,7 +13,8 @@ describe("deckDownloadLinks", () => {
       links.map((l) => l.kind),
       ["pptx", "deck_pdf"],
     );
-    assert.equal(links[1]?.label, "PDF");
+    assert.equal(links[0]?.label, "Скачать PPTX");
+    assert.equal(links[1]?.label, "Скачать PDF");
   });
 
   it("blocks the file while the screen is ahead of it", () => {

@@ -32,7 +32,7 @@ export function deckDownloadLinks(
             disabled: true,
             title: DECK_DOWNLOAD_BLOCKED_TITLE,
           }
-        : { kind: "pptx", href: downloads.pptx, label: "PPTX" },
+        : { kind: "pptx", href: downloads.pptx, label: "Скачать PPTX" },
     );
   }
   if (downloads.deck_pdf) {
@@ -45,7 +45,7 @@ export function deckDownloadLinks(
             disabled: true,
             title: DECK_DOWNLOAD_BLOCKED_TITLE,
           }
-        : { kind: "deck_pdf", href: downloads.deck_pdf, label: "PDF" },
+        : { kind: "deck_pdf", href: downloads.deck_pdf, label: "Скачать PDF" },
     );
   }
   return out;

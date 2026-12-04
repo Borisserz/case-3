@@ -13,7 +13,8 @@ describe("reportDownloadLinks", () => {
       links.map((l) => l.kind),
       ["pdf", "docx"],
     );
-    assert.equal(links[1]?.label, "DOCX");
+    assert.equal(links[0]?.label, "Скачать PDF");
+    assert.equal(links[1]?.label, "Скачать DOCX");
   });
 
   it("returns empty when surface disabled", () => {
