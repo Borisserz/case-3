@@ -42,7 +42,8 @@
 4b. **Lists & emphasis (D6) — first-class, not optional polish:**
    - If Source/Intent has 3+ bullets, steps, or parallel items → use `\begin{itemize}…\end{itemize}` or `\begin{enumerate}…\end{enumerate}` (not a comma-wall paragraph).
    - Key metrics / proper nouns once: `\textbf{…}`; English terms: `\emph{…}` (or `\textit{…}`).
-   - Prefer short paragraphs (2–4 sentences) between lists; avoid one unbroken prose block for list-like Source.
+   - Prefer paragraphs of 2–4 sentences between lists; avoid one unbroken prose block for list-like Source.
+   - Every `\section` / `\subsection` starts with that paragraph **before** any list, table, or media slot. A bare heading, or a heading followed only by `%CASE3_CHART` / `%CASE3_DIAG` / `%CASE3_FIG`, is not a section. The document ends with a short conclusions `\section` (what moved — numbers copied from Source, nothing invented).
    - A text schema (`[узел] → [узел]`) is ordinary item text. Never `\item [узел]` — those brackets are the list label and the node is clipped off the page. Write `\item {[узел]} $\rightarrow$ {[узел]}`.
 5. Tables with `booktabs` when Intent/Source need them; if Intent says no tables — prose only.
    Use `\toprule` / `\midrule` / `\bottomrule` — **never** stack `\hline\hline`.

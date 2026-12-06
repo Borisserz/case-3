@@ -7,6 +7,7 @@ import {
   mermaidNodeIdFromElement,
 } from "./mermaidSvgInteract";
 import { repairMermaidSource } from "./repairMermaidSource";
+import { paintDiagramScale, tightenSvgViewBox } from "./diagramFit";
 import { softenMermaidSvg } from "./softenMermaidSvg";
 
 type Props = {
@@ -166,15 +167,10 @@ export function MermaidView({
         svgRef.current = el;
         if (el) {
           softenMermaidSvg(el);
-          const vb = el.getAttribute("viewBox");
-          if (vb) {
-            const parts = vb.trim().split(/[\s,]+/).map(Number);
-            if (parts.length === 4 && parts[2] > 0 && parts[3] > 0) {
-              const [, , w, h] = parts;
-              el.setAttribute("width", String(w));
-              el.setAttribute("height", String(h));
-              el.style.aspectRatio = `${w} / ${h}`;
-            }
+          const nat = tightenSvgViewBox(el);
+          if (nat.w > 0 && nat.h > 0) {
+            paintDiagramScale(el, nat.w, nat.h, 1);
+            el.style.aspectRatio = `${nat.w} / ${nat.h}`;
           }
           el.querySelectorAll("g.node").forEach((g) => {
             (g as SVGElement).style.cursor = dblRef.current

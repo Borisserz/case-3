@@ -48,7 +48,7 @@ Runtime compose (`prompts.system_tex_part_rels`): omit `03b` unless `MAX_IMAGES�
 
 | path | loader | note |
 |------|--------|------|
-| `gold/index.yaml` + `*.tex` | `gold_select` → appended after `system_tex` | Intent tag overlap; see `gold/README.md` |
+| `gold/index.yaml` + `*.tex` | `gold_select` → appended after `system_tex` | Intent tag overlap; see `gold/README.md`. Slot examples show a Source paragraph before `%CASE3_CHART` / `%CASE3_FIG`, not a one-line caption |
 
 ## Debug dump
 

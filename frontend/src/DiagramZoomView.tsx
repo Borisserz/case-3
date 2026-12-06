@@ -8,14 +8,16 @@ import {
   type PointerEvent as ReactPointerEvent,
   type WheelEvent as ReactWheelEvent,
 } from "react";
+import {
+  FIT_MAX,
+  FIT_MIN,
+  computeFitScale,
+  paintDiagramScale,
+  tightenSvgViewBox,
+} from "./diagramFit";
 import { MermaidView } from "./MermaidView";
 
-const MIN = 0.35;
-/** Allow ~3× for small schemas in fullscreen fit. */
-const MAX = 3.5;
 const STEP = 0.15;
-/** Keep a margin so the graph never touches the frame. */
-const FIT_PAD = 0.84;
 
 type Props = {
   source: string;
@@ -27,63 +29,11 @@ type Props = {
   onNodeDblClick?: (nodeId: string) => void;
 };
 
-function svgNaturalSize(svg: SVGSVGElement): { w: number; h: number } {
-  const vb = svg.viewBox?.baseVal;
-  if (vb && vb.width > 0 && vb.height > 0) {
-    return { w: vb.width, h: vb.height };
-  }
-  const rawVb = svg.getAttribute("viewBox");
-  if (rawVb) {
-    const parts = rawVb.trim().split(/[\s,]+/).map(Number);
-    if (parts.length === 4 && parts[2] > 0 && parts[3] > 0) {
-      return { w: parts[2], h: parts[3] };
-    }
-  }
-  try {
-    const box = svg.getBBox();
-    if (box.width > 0 && box.height > 0) return { w: box.width, h: box.height };
-  } catch {
-    /* not in DOM yet */
-  }
-  const wAttr = svg.getAttribute("width") || "";
-  const hAttr = svg.getAttribute("height") || "";
-  const wNum = parseFloat(wAttr);
-  const hNum = parseFloat(hAttr);
-  if (wNum > 0 && hNum > 0 && !wAttr.includes("%") && !hAttr.includes("%")) {
-    return { w: wNum, h: hNum };
-  }
-  return { w: svg.clientWidth || 0, h: svg.clientHeight || 0 };
-}
-
-/** Mermaid often emits width="100%" — that collapses inside max-content flex. */
-function pinSvgPixelSize(svg: SVGSVGElement): { w: number; h: number } {
-  const nat = svgNaturalSize(svg);
-  if (nat.w > 0 && nat.h > 0) {
-    svg.setAttribute("width", String(nat.w));
-    svg.setAttribute("height", String(nat.h));
-    svg.style.width = `${nat.w}px`;
-    svg.style.height = `${nat.h}px`;
-    svg.style.maxWidth = "none";
-  }
-  return nat;
-}
-
-function computeFitScale(
-  svg: SVGSVGElement,
-  viewport: HTMLElement,
-): number {
-  const vw = viewport.clientWidth;
-  const vh = viewport.clientHeight;
-  if (vw < 32 || vh < 32) return 1;
-
-  const { w, h } = pinSvgPixelSize(svg);
-  if (!w || !h) return 1;
-
-  const sx = (vw * FIT_PAD) / w;
-  const sy = (vh * FIT_PAD) / h;
-  const raw = Math.min(sx, sy);
-  if (!Number.isFinite(raw) || raw <= 0) return 1;
-  return Math.min(MAX, Math.max(MIN, Math.round(raw * 100) / 100));
+function centerScroll(viewport: HTMLElement) {
+  const maxX = viewport.scrollWidth - viewport.clientWidth;
+  const maxY = viewport.scrollHeight - viewport.clientHeight;
+  if (maxX > 1) viewport.scrollLeft = maxX / 2;
+  if (maxY > 1) viewport.scrollTop = maxY / 2;
 }
 
 export function DiagramZoomView({
@@ -98,6 +48,7 @@ export function DiagramZoomView({
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const natRef = useRef({ w: 0, h: 0 });
   const dragRef = useRef<{
     x: number;
     y: number;
@@ -115,25 +66,26 @@ export function DiagramZoomView({
       setPan({ x: 0, y: 0 });
       return;
     }
-    const next = computeFitScale(svg, vp);
+    const nat = natRef.current.w > 0 ? natRef.current : tightenSvgViewBox(svg);
+    natRef.current = nat;
+    const next = computeFitScale(nat.w, nat.h, vp.clientWidth, vp.clientHeight);
+    paintDiagramScale(svg, nat.w, nat.h, next);
     setScale(next);
     setPan({ x: 0, y: 0 });
-    // Flex-centered overflow hid the top — pin scroll to the start of the graph.
-    requestAnimationFrame(() => {
-      vp.scrollTop = 0;
-      vp.scrollLeft = Math.max(0, (vp.scrollWidth - vp.clientWidth) / 2);
-    });
+    requestAnimationFrame(() => centerScroll(vp));
   }, []);
 
   useEffect(() => {
+    natRef.current = { w: 0, h: 0 };
     setScale(1);
     setPan({ x: 0, y: 0 });
   }, [source]);
 
   const zoomBy = useCallback((delta: number) => {
-    setScale((s) =>
-      Math.min(MAX, Math.max(MIN, Math.round((s + delta) * 100) / 100)),
-    );
+    setScale((s) => {
+      const next = Math.min(FIT_MAX, Math.max(FIT_MIN, s + delta));
+      return Math.round(next * 100) / 100;
+    });
   }, []);
 
   const onWheel = useCallback(
@@ -185,11 +137,16 @@ export function DiagramZoomView({
     (el: SVGSVGElement | null) => {
       svgRef.current = el;
       if (el) {
-        pinSvgPixelSize(el);
+        const nat = tightenSvgViewBox(el);
+        natRef.current = nat;
+        if (fitViewport) applyFit();
+        else paintDiagramScale(el, nat.w, nat.h, 1);
+      } else {
+        natRef.current = { w: 0, h: 0 };
       }
       onReadyRef.current?.(el);
       if (el && fitViewport) {
-        // Wait for flex layout so viewport has real clientHeight.
+        // Viewport height can still be 0 on the first pass.
         requestAnimationFrame(() => {
           requestAnimationFrame(() => applyFit());
         });
@@ -216,6 +173,17 @@ export function DiagramZoomView({
     };
   }, [applyFit, fitViewport]);
 
+  useEffect(() => {
+    const svg = svgRef.current;
+    const nat = natRef.current;
+    if (!svg || nat.w <= 0) return;
+    paintDiagramScale(svg, nat.w, nat.h, scale);
+    const vp = viewportRef.current;
+    if (!vp || dragRef.current) return;
+    const id = requestAnimationFrame(() => centerScroll(vp));
+    return () => cancelAnimationFrame(id);
+  }, [scale]);
+
   return (
     <div className={`diagram-zoom${className ? ` ${className}` : ""}`}>
       <div className="diagram-zoom-bar" role="toolbar" aria-label="Масштаб схемы">
@@ -224,7 +192,7 @@ export function DiagramZoomView({
           className="diagram-zoom-btn"
           aria-label="Уменьшить"
           onClick={() => zoomBy(-STEP)}
-          disabled={scale <= MIN}
+          disabled={scale <= FIT_MIN}
         >
           −
         </button>
@@ -241,7 +209,7 @@ export function DiagramZoomView({
           className="diagram-zoom-btn"
           aria-label="Увеличить"
           onClick={() => zoomBy(STEP)}
-          disabled={scale >= MAX}
+          disabled={scale >= FIT_MAX}
         >
           +
         </button>
@@ -258,7 +226,10 @@ export function DiagramZoomView({
         <div
           className="diagram-zoom-stage"
           style={{
-            transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})`,
+            transform:
+              pan.x !== 0 || pan.y !== 0
+                ? `translate(${pan.x}px, ${pan.y}px)`
+                : undefined,
           }}
         >
           <MermaidView

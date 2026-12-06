@@ -9,7 +9,7 @@ But if the ceiling is **≥ 1** and Source **really has** comparable numbers/tab
 1. Source has **explicit numbers** (≥2 comparable points, shares, time series, or one clear KPI).
 2. A chart helps the reader more than (or alongside) a table.
 3. Every plotted value is from Source (only simple % / differences allowed).
-4. Place `%CASE3_CHART:id%` **alone on its line** next to the prose it explains. **Forbidden:** trailing dump sections — «Визуализация данных» / «Иллюстрации» / «Графики» / «Приложение: … для визуализации» / any appendix that only lists charts/photos — scatter slots through the report body instead. Never wrap slots in `\begin{figure}` (pipeline wraps PNGs).
+4. Place `%CASE3_CHART:id%` **alone on its line** immediately after the paragraph that explains those numbers (2–4 sentences, Source only — not a restatement of the caption). **Forbidden:** a section that is only a heading, a section that is only a heading plus a slot, and trailing dump sections — «Визуализация данных» / «Иллюстрации» / «Графики» / «Приложение: … для визуализации» / any appendix that only lists charts/photos. Scatter slots through the report body instead. Never wrap slots in `\begin{figure}` (pipeline wraps PNGs).
 5. `caption`: Russian, specific («Клиенты по годам», not «График 1»).
 6. Optional chat card meta (numbers **only from Source**): `insight` (1 short Russian sentence) and `highlights: [{label, value, pct?}]` for the top categories — never invent figures.
 

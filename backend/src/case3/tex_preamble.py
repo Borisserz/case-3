@@ -1145,6 +1145,7 @@ def ensure_document_preamble(tex: str) -> str:
         fix_unclosed_float_envs,
         fix_unclosed_heading_args,
         harden_math_prose,
+        drop_bare_headings,
         drop_empty_lists,
         harden_prose_lists,
         promote_bare_list_lines,
@@ -1164,6 +1165,7 @@ def ensure_document_preamble(tex: str) -> str:
     out = harden_prose_lists(out)
     out = promote_bare_list_lines(out)
     out = drop_empty_lists(out)
+    out = drop_bare_headings(out)
     out = brace_schema_item_labels(out)
     out = normalize_includegraphics_aspect(out)
     out = harden_math_prose(out)

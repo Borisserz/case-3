@@ -92,7 +92,8 @@ def build_intent_from_ui(
         )
         req.append(
             "- при 2+ графиках — РАЗНЫЕ типы (например line+donut или bar+horizontal_bar); "
-            "слоты %CASE3_CHART:id% рядом с разделами, не пустые секции «под график»"
+            "перед слотом %CASE3_CHART:id% — абзац из 2–4 предложений по этим числам. "
+            "Заголовок без текста или секция «только картинка» — нельзя"
         )
         req.extend(intent_palette_lines(palette, chart_style))
         req.append(

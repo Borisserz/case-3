@@ -982,6 +982,9 @@
   background: var(--sheet);
   min-height: 200px;
   touch-action: pan-y;
+  display: flex;
+  align-items: safe center;
+  justify-content: safe center;
 }
 
 .diagram-zoom-viewport.is-pannable {
@@ -994,10 +997,12 @@
 }
 
 .diagram-zoom-stage {
-  transform-origin: 0 0;
+  transform-origin: center center;
   padding: 1rem;
   width: max-content;
-  min-width: 100%;
+  min-width: 0;
+  margin: auto;
+  flex: none;
 }
 
 .mermaid-view-loading {
@@ -1217,9 +1222,9 @@
   /* Keep a real paint box — min-height:0 + % SVG collapsed the graph. */
   min-height: 240px;
   display: flex;
-  /* flex-start so tall graphs can scroll to the top (center trapped the head). */
-  align-items: flex-start;
-  justify-content: center;
+  /* safe center: middle when the graph fits, start when it overflows (so scroll still reaches the edge). */
+  align-items: safe center;
+  justify-content: safe center;
   overflow: auto;
   padding: 1rem 0.75rem 2rem;
   scroll-behavior: smooth;
@@ -1230,8 +1235,8 @@
   min-width: 0;
   width: max-content;
   max-width: none;
-  transform-origin: top center;
-  margin: 0 auto;
+  transform-origin: center center;
+  margin: auto;
   flex: none;
 }
 

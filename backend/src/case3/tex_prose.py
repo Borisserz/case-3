@@ -730,3 +730,75 @@ def harden_math_prose(tex: str) -> str:
     body = _replace_bare_math(body)
     return prefix + body + suffix
 
+
+_BARE_HEADING = re.compile(r"\\(subsubsection|subsection|section)\*?\{([^{}]*)\}")
+_HEADING_LEVEL = {"section": 1, "subsection": 2, "subsubsection": 3}
+
+
+def _heading_chunk_has_body(chunk: str) -> bool:
+    """True when the text under a heading is a sentence, a table, or a figure."""
+    if re.search(r"\\(?:includegraphics|begin\{(?:tabular|table|longtable|tabularx)\})", chunk):
+        return True
+    if "CASE3_" in chunk:
+        return True
+    plain = re.sub(r"\\[a-zA-Z]+\*?(?:\[[^\]]*\])?(?:\{[^{}]*\})*", " ", chunk)
+    plain = re.sub(r"[{}\\%&$#_^~]", " ", plain)
+    return re.search(r"[A-Za-zА-Яа-яЁё]{2,}", plain) is not None
+
+
+def _drop_bare_headings_once(body: str) -> str:
+    matches = list(_BARE_HEADING.finditer(body))
+    if not matches:
+        return body
+    remove: list[tuple[int, int]] = []
+    for i, match in enumerate(matches):
+        level = _HEADING_LEVEL[match.group(1)]
+        end = len(body)
+        for nxt in matches[i + 1 :]:
+            if _HEADING_LEVEL[nxt.group(1)] <= level:
+                end = nxt.start()
+                break
+        if not _heading_chunk_has_body(body[match.end() : end]):
+            remove.append((match.start(), end))
+    if not remove:
+        return body
+    # A bare parent span already covers its bare children.
+    remove.sort()
+    merged: list[tuple[int, int]] = []
+    for start, end in remove:
+        if merged and start < merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    parts: list[str] = []
+    cursor = 0
+    for start, end in merged:
+        parts.append(body[cursor:start])
+        cursor = end
+    parts.append(body[cursor:])
+    return "".join(parts)
+
+
+def drop_bare_headings(tex: str) -> str:
+    """Drop a section heading that has no sentence, table, or figure under it.
+
+    Chart-only sections stay: the picture is the body. A heading left behind
+    after a failed slot (or written with nothing under it) is removed.
+    """
+    if not tex or r"\section" not in tex:
+        return tex
+    begin = tex.find(r"\begin{document}")
+    end = tex.rfind(r"\end{document}")
+    if begin == -1 or end == -1 or end <= begin:
+        return tex
+    body_at = begin + len(r"\begin{document}")
+    body = tex[body_at:end]
+    cleaned = body
+    for _ in range(4):
+        nxt = _drop_bare_headings_once(cleaned)
+        if nxt == cleaned:
+            break
+        cleaned = nxt
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+    return tex[:body_at] + cleaned + tex[end:]
+

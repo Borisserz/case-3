@@ -1,19 +1,8 @@
 ## Image API `figures` (photos / illustrations) — **opt-in only**
 
-`{{MAX_IMAGES}}` is a **ceiling** for generated `fig_*` (Image API). **Default OFF.**
-Do **not** invent stock photos just because Source mentions a place, office, product, or scene.
-
-### When to emit generated `fig_*` ({{MAX_IMAGES}} ≥ 1)
-
-Emit only if Intent **or** Source **explicitly** asks for a picture / illustration / appearance visual, e.g.:
-
-- фото / фотка / иллюстрация / рисунок / картинка / изображение;
-- «внешний вид…», «покажи здание/офис/продукт…»;
-- photo / photograph / illustration / picture of / image of / visual of / show the appearance.
-
-If the budget is ≥ 1, that already means the desk detected opt-in — **prefer filling up to {{MAX_IMAGES}} strong photos** with rich English prompts (do not soft-skip to empty).
-
-Skip generated photos (`"figures": []` for `fig_*`) when budget is 0, Intent says «без фото», or there is no explicit picture ask (user uploads `usr_*` are separate — always place those when attached).
+This section is present only because a picture was requested. `{{MAX_IMAGES}}` is the ceiling for generated `fig_*`, not a quota of stock photos.
+Emit the photographs the request names, up to that ceiling. Do not add a photo just because Source mentions a place, office, product, or scene.
+If the request says «без фото» → `"figures": []`. Uploaded `usr_*` are separate and are always placed when attached.
 
 - If Intent says «сгенерируй фото…» → emit up to {{MAX_IMAGES}} with rich English prompts matching that request.
 - `caption`: Russian, what the reader sees.

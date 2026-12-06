@@ -6,8 +6,9 @@ Complete the missing parts so the pipeline receives BOTH valid JSON media and a 
    `{"charts":[...≤{{MAX_CHARTS}} complete objects...],"diagrams":[...],"figures":[...]}` with FULL Chart.js `html` (end each chart `html` with `window.__CASE3_CHART_READY=true;`). Finish fewer complete charts rather than starting another truncated one.
 2. Then (or immediately, if `<<<PARTIAL>>>` already has a complete ` ```json ` block) output a complete ` ```latex ` fence (`\documentclass[a4paper,12pt]{article}` … `\end{document}`) containing:
    - a topical Russian `\title{…}` (never generic «Отчёт»), `\author{}`, `\date{\today}`, `\maketitle`;
-   - numbered `\section{…}` sections with analytical prose and `booktabs` / `tabularx` tables built from Source;
-   - every `%CASE3_CHART:id%`, `%CASE3_DIAG:id%`, and `%CASE3_FIG:id%` slot on its own line beside the relevant prose (never Copy-Paste raw user prompt instructions like «Сгенерируй фото…» or «Сделай отчёт…» into the report text).
+   - numbered `\section{…}` sections. Each section opens with 2–4 sentences from Source before any chart, diagram, or photo slot. A heading alone, or a heading whose only body is a slot, is invalid. Do not drop a chart that Source can support;
+   - `booktabs` / `tabularx` tables built from Source;
+   - every `%CASE3_CHART:id%`, `%CASE3_DIAG:id%`, and `%CASE3_FIG:id%` slot on its own line after that paragraph (never Copy-Paste raw user prompt instructions like «Сгенерируй фото…» or «Сделай отчёт…» into the report text).
 
 Partial output so far:
 <<<PARTIAL>>>

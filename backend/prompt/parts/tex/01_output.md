@@ -7,7 +7,7 @@ Return **exactly two** fenced blocks, in this order:
 
 Never put only a fragment (`\section` without `\documentclass`). Never omit `\documentclass`.
 Always finish the closing ``` of **both** fences — do not stop mid-table.
-Prefer a compact body (short sections) over a truncated draft. **Aim for up to {{MAX_CHARTS}} charts** when Source has numbers — shorten prose / fewer photos before dropping charts. Never soft-cap at 2 when the budget is higher.
+**Aim for up to {{MAX_CHARTS}} charts** when Source has numbers. Never soft-cap at 2 when the budget is higher. Do not buy those charts by deleting the writing. Every `\section` opens with a real paragraph of 2–4 sentences that interprets Source numbers, and that paragraph comes **before** the chart or diagram slot. A heading with no sentences, or a heading whose only body is a `%CASE3_…%` slot, is invalid. Introduction is two such paragraphs, not one line. Close with a short conclusions section. If the answer is getting long, shorten photo prompts and chart comments — never the paragraph that explains a chart, and never a chart that Source can support.
 
 JSON schema (key order mandatory). Chart `html` is a **full** Chart.js fragment (rails in Chart types); example uses a stub:
 
