@@ -44,7 +44,6 @@ import {
   saveCollapsedIds,
 } from "./reportSections";
 import { ReportBody } from "./ReportBody";
-import { RailToc, buildToc } from "./RailToc";
 import type { DiagramInfo } from "./DiagramFullscreen";
 export { ReportPending } from "./ReportPending";
 
@@ -255,14 +254,6 @@ export function ReportView({
     }
   }, [editMode, runId, resetLocalEditUi]);
 
-  const tocItems = useMemo(() => buildToc(blocks), [blocks]);
-  const [activeTocId, setActiveTocId] = useState<string | null>(null);
-  const handleTocJump = useCallback((id: string) => {
-    setActiveTocId(id);
-    const target = document.getElementById(id);
-    target?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, []);
-
   const leaveEditMode = useCallback(async () => {
     if (finishing) return;
     setFinishing(true);
@@ -356,15 +347,6 @@ export function ReportView({
   return (
     <article className={`report${editMode ? " is-editing-mode" : ""}`}>
       <div className="report-rail" aria-hidden />
-
-      {tocItems.length >= 2 ? (
-        <RailToc
-          items={tocItems}
-          activeId={activeTocId}
-          onJump={handleTocJump}
-          onActiveChange={setActiveTocId}
-        />
-      ) : null}
 
       {showEditToggle && showEditChrome ? (
         <div className="report-edit-bar">

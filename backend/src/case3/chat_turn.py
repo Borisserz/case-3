@@ -2063,7 +2063,12 @@ def generate_chat_charts(
         mem_ctx = "\n\n".join(mem_parts)
     else:
         mem_ctx = _visual_memory_context(intent, extra_context)
-    clipped_src = _clip_source(source, focus=f"{message}\n{mem_ctx}".strip())
+    from case3.context_packet import packet_has_evidence
+
+    has_packet_evidence = packet_has_evidence(mem_ctx)
+    clipped_src = ""
+    if not has_packet_evidence:
+        clipped_src = _clip_source(source, focus=f"{message}\n{mem_ctx}".strip())
     prompt_parts = [f"ЗАПРОС:\n{message}"]
     if isinstance(previous_chart, dict) and (previous_chart.get("html") or "").strip():
         prev_type = str(previous_chart.get("type") or "")
@@ -2087,10 +2092,15 @@ def generate_chat_charts(
         )
     if mem_ctx:
         prompt_parts.append(mem_ctx)
-    prompt_parts.append(f"SOURCE:\n{clipped_src}")
+    if clipped_src:
+        prompt_parts.append(f"SOURCE:\n{clipped_src}")
     if not previous_chart and not prior_scenario:
+        numbers_from = (
+            "блока «Выбранные источники»" if has_packet_evidence else "SOURCE"
+        )
         prompt_parts.append(
-            f"ФОКУС ГРАФИКА: строй график строго по запросу «{message}» на исходных данных из SOURCE, "
+            f"ФОКУС ГРАФИКА: строй график строго по запросу «{message}» "
+            f"на исходных данных из {numbers_from}, "
             "не подмешивая условные расчёты или добавки из прошлых ходов."
         )
     user_prompt = "\n\n".join(prompt_parts)

@@ -104,6 +104,7 @@ export function loadDeckStyle(): DeckStyle {
     return {
       themePack: parsed.themePack || DEFAULT_DECK_STYLE.themePack,
       structureId: parsed.structureId || undefined,
+      templateId: parsed.templateId || undefined,
       primary: isHex(parsed.primary)
         ? normHex(parsed.primary)
         : DEFAULT_DECK_STYLE.primary,

@@ -1023,8 +1023,7 @@
   font-weight: 650;
   color: #121212;
   letter-spacing: -0.01em;
-  /* Clear sticky rail TOC when jumpToc / scrollIntoView lands on heading. */
-  scroll-margin-top: 3.25rem;
+  scroll-margin-top: 0.75rem;
 }
 
 .report-h-row {
@@ -3252,8 +3251,6 @@
   }
 
   /* Hide app chrome, navigations, sidebars, interactive controls */
-  .rail-toc,
-  .rail-toc-btn,
   .report-rail,
   .report-edit-bar,
   .report-actions,

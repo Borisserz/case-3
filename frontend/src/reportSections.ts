@@ -9,7 +9,7 @@ export type HeadingMeta = {
   text: string;
 };
 
-/** Same id scheme as RailToc.buildToc / ReportView headings: rail-h-1… */
+/** Same id scheme as ReportView headings: rail-h-1… */
 export function listHeadings(blocks: PreviewBlock[]): HeadingMeta[] {
   const out: HeadingMeta[] = [];
   let n = 0;

@@ -306,13 +306,17 @@ def select_evidence(
 
     selected: list[Chunk] = []
     focused = set(named_ids)
+    # Comparison keeps a fixed slice per document. Otherwise every document
+    # draws from one pool, so two dashboards cannot each spend the whole budget.
+    shared = not (comparison and candidates)
+    pool = budget
     for item in candidates:
         ranked: list[Chunk] = []
         for chunk in chunk_source(item):
             score, reasons = _score(chunk, query, item, focused)
             ranked.append(replace(chunk, score=score, reasons=reasons))
         ranked.sort(key=lambda chunk: (-chunk.score, chunk.chunk_id))
-        remaining = quota
+        remaining = pool if shared else quota
         for chunk in ranked:
             fitted = _fit_chunk(chunk, remaining)
             if fitted is None:
@@ -320,6 +324,10 @@ def select_evidence(
             selected.append(fitted)
             remaining -= len(fitted.text)
             if remaining <= 0:
+                break
+        if shared:
+            pool = remaining
+            if pool <= 0:
                 break
     return selected
 

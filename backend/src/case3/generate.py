@@ -209,10 +209,18 @@ def build_user_prompt(
     gcp_block: str | None = None,
 ) -> str:
     from case3.citations import citation_intent_hint
+    from case3.context_packet import packet_has_evidence
     from case3.prompts import load as load_prompt
 
-    safe = neutralize_source(source.strip())
-    cite_hint = citation_intent_hint(safe)
+    raw = neutralize_source(source.strip())
+    cite_hint = citation_intent_hint(raw)
+    if packet_has_evidence(gcp_block):
+        safe = (
+            "Текст документов уже в блоке «Выбранные источники» выше. "
+            "Второй раз он сюда не вложен. Числа бери оттуда."
+        )
+    else:
+        safe = raw
     intent_block = intent.strip() or DEFAULT_INTENT
     if cite_hint:
         intent_block = intent_block + "\n- " + cite_hint

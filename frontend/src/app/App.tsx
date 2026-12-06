@@ -1606,6 +1606,7 @@ export default function App() {
         open={deckStyleOpen}
         style={deckStyle}
         packs={deckPacks}
+        withTemplates={msgs.length > 0}
         onChange={setDeckStyle}
         onClose={() => setDeckStyleOpen(false)}
         onSave={(s) => {

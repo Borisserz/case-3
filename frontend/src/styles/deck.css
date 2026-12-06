@@ -1418,6 +1418,285 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Chat already open: templates and color share one sheet. */
+.deck-style-sheet-panel.is-desk {
+  width: min(1120px, 100%);
+  max-height: min(92vh, 880px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+.deck-style-sheet-panel.is-desk .deck-style-sheet-head {
+  margin: 0;
+  padding: 1.05rem 1.2rem 0.8rem;
+  flex-shrink: 0;
+}
+.deck-style-desk {
+  display: grid;
+  grid-template-columns: minmax(0, 1.22fr) minmax(300px, 0.78fr);
+  min-height: 0;
+  flex: 1;
+}
+.deck-style-desk-main,
+.deck-style-desk-side {
+  overflow: auto;
+  min-height: 0;
+}
+.deck-style-desk-main {
+  padding: 0.85rem 1rem 1.2rem 1.2rem;
+}
+.deck-style-desk-side {
+  padding: 0.9rem 1.15rem 1.2rem 1rem;
+  border-left: 1px solid color-mix(in srgb, var(--rule) 82%, transparent);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--paper) 78%, var(--sheet)),
+    var(--sheet)
+  );
+}
+.deck-style-desk-label {
+  margin: 0 0 0.55rem;
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.deck-style-desk-main > .deck-style-desk-label:not(:first-child) {
+  margin-top: 1.15rem;
+}
+.deck-style-desk-note {
+  margin: 0 0 0.7rem;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.deck-style-stage + .deck-style-desk-note {
+  margin-top: 1rem;
+}
+.deck-style-tpl-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.85rem 0.7rem;
+}
+.deck-style-tpl {
+  display: flex;
+  flex-direction: column;
+  gap: 0.38rem;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+}
+.deck-style-tpl .deck-template-thumb {
+  transition:
+    box-shadow var(--dur-mid) var(--ease-out),
+    transform var(--dur-mid) var(--ease-out);
+}
+.deck-style-tpl:hover .deck-template-thumb {
+  transform: translateY(-2px);
+  box-shadow:
+    var(--shadow-card),
+    0 0 0 1px color-mix(in srgb, var(--primary) 16%, transparent);
+}
+.deck-style-tpl.is-on .deck-template-thumb {
+  box-shadow:
+    0 0 0 1px var(--sheet),
+    0 0 0 2.5px color-mix(in srgb, var(--primary) 72%, var(--border)),
+    var(--shadow-card);
+}
+.deck-style-tpl-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.22rem;
+}
+.deck-style-tpl-strip img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  object-position: center top;
+  border-radius: 4px;
+  display: block;
+  background: #14161a;
+}
+.deck-style-tpl-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.08rem;
+  padding: 0 0.08rem 0.1rem;
+  min-width: 0;
+}
+.deck-style-tpl-topic {
+  font-family: var(--serif);
+  font-size: 0.92rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+  color: var(--ink);
+}
+.deck-style-tpl-pack {
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+.deck-style-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.85rem;
+}
+.deck-style-swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  border: 1px solid color-mix(in srgb, var(--border) 88%, transparent);
+  background: var(--sheet);
+  border-radius: 999px;
+  padding: 0.28rem 0.7rem 0.28rem 0.32rem;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.deck-style-swatch:hover {
+  border-color: color-mix(in srgb, var(--ink) 22%, var(--border));
+}
+.deck-style-swatch.is-on {
+  border-color: color-mix(in srgb, var(--primary) 50%, var(--border));
+  background: color-mix(in srgb, var(--secondary) 62%, var(--sheet));
+  color: var(--primary);
+}
+.deck-style-swatch-pip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  width: 2.35rem;
+  height: 0.7rem;
+  border-radius: 999px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.deck-style-swatch-pip i {
+  display: block;
+  min-width: 0;
+}
+.deck-style-stage-kicker {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.deck-style-stage-title {
+  margin: 0.18rem 0 0.65rem;
+  font-family: var(--serif);
+  font-size: 1.2rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--ink);
+}
+.deck-style-stage-frame {
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #14161a;
+  box-shadow: var(--shadow-card);
+}
+.deck-style-stage-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  display: block;
+}
+.deck-style-stage-frame .deck-slide-mock {
+  height: 100%;
+}
+.deck-style-stage-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.55rem;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+.deck-style-stage-nav button {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 999px;
+  border: 1px solid var(--rule);
+  background: var(--sheet);
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 1.15rem;
+  line-height: 1;
+}
+.deck-style-stage-nav button:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--primary) 35%, var(--rule));
+}
+.deck-style-stage-nav button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.deck-style-stage-film {
+  display: flex;
+  gap: 0.35rem;
+  overflow-x: auto;
+  margin-top: 0.55rem;
+  padding-bottom: 0.2rem;
+}
+.deck-style-stage-film button {
+  flex: 0 0 4.5rem;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #14161a;
+  cursor: pointer;
+}
+.deck-style-stage-film button.is-on {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+.deck-style-stage-film img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  display: block;
+}
+@media (max-width: 860px) {
+  .deck-style-sheet-panel.is-desk {
+    overflow: auto;
+    max-height: 94vh;
+  }
+  .deck-style-desk {
+    grid-template-columns: 1fr;
+  }
+  .deck-style-desk-main,
+  .deck-style-desk-side {
+    overflow: visible;
+  }
+  .deck-style-desk-side {
+    border-left: none;
+    border-top: 1px solid color-mix(in srgb, var(--rule) 82%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .deck-style-tpl:hover .deck-template-thumb {
+    transform: none;
+  }
+}
 .deck-style-packs {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));

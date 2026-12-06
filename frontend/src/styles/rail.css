@@ -1222,57 +1222,6 @@
   padding: 0 0.1rem;
 }
 
-.rail-toc {
-  /* Stick under rail body scroll — must not scroll away with long reports. */
-  position: sticky;
-  top: 0;
-  z-index: 6;
-  margin: -0.85rem -1rem 0.75rem;
-  padding: 0.55rem 1rem 0.5rem;
-  background: color-mix(in srgb, var(--sheet) 96%, var(--secondary));
-  border-bottom: 1px solid color-mix(in srgb, var(--rule) 80%, transparent);
-  box-shadow: 0 6px 12px -10px color-mix(in srgb, var(--ink) 35%, transparent);
-}
-
-.rail-toc-scroll {
-  display: flex;
-  gap: 0.35rem;
-  overflow-x: auto;
-  padding: 0.1rem 0.15rem 0.35rem;
-  scrollbar-width: thin;
-}
-
-.rail-toc-chip {
-  flex: 0 0 auto;
-  border: 1px solid color-mix(in srgb, var(--rule) 75%, var(--foil));
-  background: color-mix(in srgb, var(--sheet) 88%, var(--secondary));
-  color: var(--muted);
-  border-radius: 999px;
-  padding: 0.32rem 0.75rem;
-  font-size: 0.74rem;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: normal;
-  overflow: visible;
-  text-overflow: unset;
-  line-height: 1.25;
-  word-break: break-word;
-  transition: background 0.16s, color 0.16s, border-color 0.16s, transform 0.16s;
-}
-
-.rail-toc-chip:hover {
-  color: var(--ink);
-  border-color: color-mix(in srgb, var(--primary) 25%, var(--rule));
-  transform: translateY(-1px);
-}
-
-.rail-toc-chip.is-active {
-  color: var(--primary);
-  background: color-mix(in srgb, var(--secondary) 72%, var(--sheet));
-  border-color: color-mix(in srgb, var(--primary) 28%, var(--foil));
-  box-shadow: 0 1px 0 color-mix(in srgb, var(--foil) 35%, transparent);
-}
-
 .pdf-skeleton {
   position: absolute;
   inset: 0.5rem 2.5rem;

@@ -21,7 +21,10 @@ from case3.context_select import (
 
 GCP_VERSION = "gcp-v1"
 
-EVIDENCE_BUDGET_CHAT = 80_000
+# One shared pool. Russian markdown is about 2 characters per token, and the
+# report prompt also carries the system text plus a reserved answer.
+# 100_000 characters is one copy of a ~90k dashboard inside a 100k-token window.
+EVIDENCE_BUDGET_CHAT = 100_000
 DIALOGUE_BUDGET = 24_000
 ARTIFACT_BUDGET = 12_000
 
@@ -484,8 +487,26 @@ def render_revise_user_block(packet: ContextPacket) -> str:
     return render_chat_user_block(packet)
 
 
+def packet_has_evidence(block: str | None) -> bool:
+    """True when a rendered packet already contains selected source text."""
+    text = block or ""
+    marker = "## Выбранные источники"
+    at = text.find(marker)
+    if at < 0:
+        return False
+    rest = text[at + len(marker) :]
+    nxt = rest.find("\n## ")
+    section = rest if nxt < 0 else rest[:nxt]
+    body = section.strip()
+    return bool(body) and not body.startswith("(нет выбранных фрагментов)")
+
+
 def render_build_user_block(packet: ContextPacket) -> str:
-    """Render GCP evidence for report/diagram LLM prompts (parallel to full Source)."""
+    """Render GCP evidence for report and diagram prompts.
+
+    The selected text is the document the model reads. Callers must not paste
+    the same source again beside this block.
+    """
     sections = [
         f"## Текущий запрос\n{(packet.request.text or '').strip()}",
         _render_route(packet.route),
