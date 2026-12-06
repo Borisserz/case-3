@@ -39,16 +39,10 @@ type Props = {
   maxDiagramsCap?: number;
   targetSlides: number;
   onTargetSlides: (n: number) => void;
-  forbidCharts: boolean;
-  onForbidCharts: (v: boolean) => void;
-  forbidImages: boolean;
-  onForbidImages: (v: boolean) => void;
   /** From `/api/health` chart_palettes. Falls back to the offline catalog. */
   palettes?: Array<{ id: string; label: string; swatches: string[] }>;
   chartPalette?: string;
   onChartPalette?: (p: string) => void;
-  dryRun: boolean;
-  onDryRun: (v: boolean) => void;
   health: HealthSnapshot | null;
   paradeHint: string;
 };
@@ -65,15 +59,9 @@ export function SettingsModal({
   maxDiagramsCap = 5,
   targetSlides,
   onTargetSlides,
-  forbidCharts,
-  onForbidCharts,
-  forbidImages,
-  onForbidImages,
   palettes,
   chartPalette = "atelier",
   onChartPalette,
-  dryRun,
-  onDryRun,
   health,
   paradeHint,
 }: Props) {
@@ -143,7 +131,6 @@ export function SettingsModal({
                   min={0}
                   max={8}
                   value={maxCharts}
-                  disabled={forbidCharts}
                   onChange={(e) => onMaxCharts(Number(e.target.value))}
                 />
               </div>
@@ -157,7 +144,6 @@ export function SettingsModal({
                   min={0}
                   max={8}
                   value={maxImages}
-                  disabled={forbidImages}
                   onChange={(e) => onMaxImages(Number(e.target.value))}
                 />
               </div>
@@ -190,33 +176,6 @@ export function SettingsModal({
                 />
               </div>
             </div>
-            <p className="hint">
-              Желаемая длина 6–24. Если в тексте мало фактов, презентация будет короче — цифры не выдумываются. Шаблон повторяет свои раскладки, чтобы длинный документ поместился.
-            </p>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={forbidCharts}
-                onChange={(e) => onForbidCharts(e.target.checked)}
-              />
-              Без графиков
-            </label>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={forbidImages}
-                onChange={(e) => onForbidImages(e.target.checked)}
-              />
-              Без генерации фото
-            </label>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={dryRun}
-                onChange={(e) => onDryRun(e.target.checked)}
-              />
-              Тестовый прогон (без ИИ)
-            </label>
           </section>
 
           <section className="settings-block" aria-labelledby="set-palette">

@@ -371,9 +371,25 @@ def _run_result_payload(
         pptx_name = slides_art.get("pptx")
         deck_pdf_name = slides_art.get("deck_pdf")
         if isinstance(pptx_name, str) and (out_dir / pptx_name).is_file():
-            files["pptx"] = f"/api/runs/{run_id}/files/{pptx_name}"
+            pptx_path = out_dir / pptx_name
+            try:
+                pptx_v = int(pptx_path.stat().st_mtime)
+            except OSError:
+                pptx_v = 0
+            files["pptx"] = (
+                f"/api/runs/{run_id}/files/{pptx_name}"
+                + (f"?v={pptx_v}" if pptx_v else "")
+            )
         if isinstance(deck_pdf_name, str) and (out_dir / deck_pdf_name).is_file():
-            files["deck_pdf"] = f"/api/runs/{run_id}/files/{deck_pdf_name}"
+            deck_pdf_path = out_dir / deck_pdf_name
+            try:
+                deck_pdf_v = int(deck_pdf_path.stat().st_mtime)
+            except OSError:
+                deck_pdf_v = 0
+            files["deck_pdf"] = (
+                f"/api/runs/{run_id}/files/{deck_pdf_name}"
+                + (f"?v={deck_pdf_v}" if deck_pdf_v else "")
+            )
 
     media = meta.get("media_status") or {}
     if not isinstance(media, dict):
@@ -404,14 +420,15 @@ def _run_result_payload(
         summary_status = "ok"
     slides_dir = out_dir / "slides"
     user_text = _user_source_text(meta)
-    slide_pngs = (
-        [
-            f"/api/runs/{run_id}/slides/png/{p.name}"
-            for p in sorted(slides_dir.glob("slide_*.png"))
-        ]
-        if slides_dir.is_dir()
-        else []
-    )
+    slide_pngs: list[str] = []
+    if slides_dir.is_dir():
+        for p in sorted(slides_dir.glob("slide_*.png")):
+            try:
+                png_v = int(p.stat().st_mtime)
+            except OSError:
+                png_v = 0
+            url = f"/api/runs/{run_id}/slides/png/{p.name}"
+            slide_pngs.append(f"{url}?v={png_v}" if png_v else url)
     from case3.api_slides import is_slides_patch_active
 
     patch_active = is_slides_patch_active(run_id)
@@ -1921,14 +1938,74 @@ async def api_run(
     route_plan = _route_plan_payload(plan)
     if plan.kind == "clarify":
         clarify_text = plan.clarify_prompt or "Уточните, какой результат нужен."
+        # Persist a chat stub with run_id so the next reply («выбери сам» / «таймлайн»)
+        # keeps prior_run_id + the original ask as Source — otherwise the follow-up
+        # starts a blank chat named «Сам» and cannot draw the schema.
+        upload_dir = run_store.ROOT / "runs" / "uploads" / datetime_stamp()
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        src_body = (source_text or "").strip() or user_line
+        if source is not None and not (source_text or "").strip():
+            try:
+                raw_src = await source.read()
+                if raw_src:
+                    src_body = raw_src.decode("utf-8", errors="replace").strip() or user_line
+            except OSError:
+                src_body = user_line
+        src_path = upload_dir / "source.txt"
+        src_path.write_text(src_body, encoding="utf-8")
+        run_id, text_path, _work, out_dir, logs_dir = prepare_run_dirs(
+            src_path, project_root=run_store.ROOT
+        )
+        from case3.chat_turn import try_session_title
+        from case3.run_meta import read_meta, write_meta
+
+        prior_title = ""
+        prior = (prior_run_id or "").strip()
+        if prior:
+            prior_title = str(
+                read_meta(run_store.ROOT / "runs" / "out" / prior).get("title") or ""
+            )
+        title = try_session_title(
+            user_line,
+            src_body,
+            prior_title=prior_title,
+            kind="diagram"
+            if str(plan.reason or "") == "diagram_type_clarify"
+            else "chat",
+        )
+        meta: dict[str, Any] = {
+            "run_id": run_id,
+            "workspace_id": (x_workspace_id or "").strip(),
+            "source": str(resolve_text_file(text_path)),
+            "chat_prompt": user_line,
+            "intent": user_line,
+            "chat_summary": clarify_text,
+            "chat_opening": clarify_text,
+            "output_mode": "chat",
+            "status": "ok",
+            "stage": "ok",
+            "route_plan": route_plan,
+            "title": title,
+            "prior_run_id": prior,
+            "max_charts": 0,
+            "max_images": 0,
+            "max_diagrams": 0,
+            "artifacts": {},
+            "dry_run": is_dry,
+        }
+        write_meta(out_dir, meta, logs_dir=logs_dir)
+        (out_dir / "chat_summary.txt").write_text(clarify_text, encoding="utf-8")
+        (logs_dir / "chat_summary.txt").write_text(clarify_text, encoding="utf-8")
         return JSONResponse(
             {
                 "ok": True,
                 "mode": "chat",
                 "status": "ok",
+                "run_id": run_id,
                 "output_mode": "chat",
                 "chat": clarify_text,
                 "chat_summary": clarify_text,
+                "title": title,
                 "route_plan": route_plan,
             }
         )

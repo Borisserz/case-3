@@ -253,7 +253,7 @@ export function SourcePane({
         />
       ) : html ? (
         <div
-          className={`artifact-source-md${canEdit ? " is-editable" : ""}`}
+          className={`artifact-source-md msg-md${canEdit ? " is-editable" : ""}`}
           role={canEdit ? "button" : undefined}
           tabIndex={canEdit ? 0 : undefined}
           onClick={canEdit ? startEdit : undefined}

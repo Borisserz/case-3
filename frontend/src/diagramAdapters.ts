@@ -47,30 +47,39 @@ function uniqueId(base: string, used: Set<string>): string {
   return next;
 }
 
-export function detectDiagramType(
-  mermaid: string,
-  typeHint?: string | null,
-): DiagramTypeId {
+function normalizeTypeHint(typeHint?: string | null): DiagramTypeId | null {
   const hint = (typeHint || "").trim();
   if (
     hint === "flowchart" ||
     hint === "sequence" ||
     hint === "mindmap" ||
     hint === "timeline" ||
-    hint === "stateDiagram" ||
-    hint === "state"
+    hint === "stateDiagram"
   ) {
-    return hint === "state" ? "stateDiagram" : hint;
+    return hint;
   }
+  if (hint === "state") return "stateDiagram";
+  return null;
+}
+
+export function detectDiagramType(
+  mermaid: string,
+  typeHint?: string | null,
+): DiagramTypeId {
+  const hint = normalizeTypeHint(typeHint);
   const lines = (mermaid || "").replace(/\r\n/g, "\n").split("\n");
   for (const raw of lines) {
     const line = raw.trim();
     if (!line || line.startsWith("%%") || line.startsWith("```")) continue;
     for (const row of TYPE_HEADERS) {
-      if (row.re.test(line)) return row.type;
+      if (row.re.test(line)) {
+        // Header wins over a stale/wrong stored type (remake changed family).
+        return row.type;
+      }
     }
     break;
   }
+  if (hint) return hint;
   if (/-->|<-->|-\.->/.test(mermaid || "")) return "flowchart";
   return "flowchart";
 }
@@ -461,6 +470,30 @@ function serializeTimeline(ir: DiagramIR): string {
   return lines.join("\n") + "\n";
 }
 
+function decodeStateLabel(raw: string): string {
+  const name = raw.trim().replace(/^["']|["']$/g, "");
+  if (!name || name === "[*]") return name;
+  // Old editor slugs: n_Черновик / n_В_доставке
+  const slug = name.match(/^n_(.+)$/i);
+  if (slug) return slug[1].replace(/_/g, " ").trim() || name;
+  // Junk terminals from a prior [*] bug
+  if (/^start(?:_\d+)?$/i.test(name) || /^end(?:_\d+)?$/i.test(name)) {
+    return "[*]";
+  }
+  return name;
+}
+
+function stateRef(label: string): string {
+  const text = (label || "").replace(/\n/g, " ").trim();
+  if (!text) return "State";
+  if (text === "[*]") return "[*]";
+  // Mermaid accepts quoted labels; required for Cyrillic / spaces / punctuation.
+  if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(text)) {
+    return `"${text.replace(/"/g, "'")}"`;
+  }
+  return text;
+}
+
 function parseState(
   mermaid: string,
   meta: { id: string; title: string },
@@ -469,27 +502,45 @@ function parseState(
   const nodes: DiaNode[] = [];
   const edges: DiaEdge[] = [];
   let edgeSeq = 0;
+  let startId: string | null = null;
+  let endId: string | null = null;
 
-  const ensure = (raw: string, kind: DiaKind = "process") => {
-    const name = raw.trim();
-    if (name === "[*]") {
-      const id = uniqueId("start", used);
-      if (!nodes.some((n) => n.id === id)) {
-        nodes.push({ id, label: "Начало", kind: "start" });
+  const ensureTerminal = (role: "start" | "end") => {
+    if (role === "start") {
+      if (!startId) {
+        startId = uniqueId("start", used);
+        nodes.push({ id: startId, label: "Начало", kind: "start" });
       }
-      return id;
+      return startId;
+    }
+    if (!endId) {
+      endId = uniqueId("end", used);
+      nodes.push({ id: endId, label: "Конец", kind: "ok" });
+    }
+    return endId;
+  };
+
+  const ensure = (raw: string, role: "source" | "target") => {
+    const decoded = decodeStateLabel(raw);
+    if (decoded === "[*]") {
+      return ensureTerminal(role === "source" ? "start" : "end");
     }
     const existing = nodes.find(
-      (n) => n.id === name || n.label === name,
+      (n) =>
+        n.label === decoded ||
+        n.id === raw.trim() ||
+        n.id === decoded ||
+        decodeStateLabel(n.id) === decoded,
     );
     if (existing) return existing.id;
-    const id = uniqueId(slugId(name, "s"), used);
+    const id = uniqueId(slugId(decoded, "s"), used);
     nodes.push({
       id,
-      label: name,
-      kind: kind === "start" ? "start" : name.toLowerCase().includes("end") || name === "Done"
-        ? "ok"
-        : "process",
+      label: decoded,
+      kind:
+        decoded.toLowerCase().includes("end") || decoded === "Done"
+          ? "ok"
+          : "process",
     });
     return id;
   };
@@ -498,14 +549,32 @@ function parseState(
     const line = raw.trim();
     if (!line || line.startsWith("%%")) continue;
     if (/^stateDiagram(?:-v2)?\b/i.test(line)) continue;
+    // state "Label" as id
+    const alias = line.match(/^state\s+(".*?"|'.*?'|\S+)\s+as\s+(\S+)\s*$/i);
+    if (alias) {
+      const label = decodeStateLabel(alias[1]);
+      const asId = alias[2].replace(/^["']|["']$/g, "");
+      if (label && label !== "[*]") {
+        const existing = nodes.find((n) => n.id === asId || n.label === label);
+        if (existing) {
+          existing.label = label;
+          if (!used.has(existing.id)) used.add(existing.id);
+        } else {
+          const id = used.has(asId) ? uniqueId(slugId(label, "s"), used) : asId;
+          used.add(id);
+          nodes.push({ id, label, kind: "process" });
+        }
+      }
+      continue;
+    }
     if (/^\[\*\]\s*$/.test(line)) {
-      ensure("[*]", "start");
+      ensureTerminal("start");
       continue;
     }
     const m = line.match(/^(.+?)\s*-->\s*(.+?)(?:\s*:\s*(.*))?$/);
     if (!m) continue;
-    const s = ensure(m[1]);
-    const t = ensure(m[2]);
+    const s = ensure(m[1], "source");
+    const t = ensure(m[2], "target");
     edges.push({
       id: `e${++edgeSeq}`,
       source: s,
@@ -527,36 +596,29 @@ function parseState(
 
 function serializeState(ir: DiagramIR): string {
   const lines = ["stateDiagram-v2"];
-  const start = ir.nodes.find((n) => n.kind === "start");
-  const fin = ir.nodes.find((n) => n.kind === "ok");
+  const byId = new Map(ir.nodes.map((n) => [n.id, n]));
+  const isStart = (id: string) => byId.get(id)?.kind === "start";
+  const isEnd = (id: string) => {
+    const n = byId.get(id);
+    if (!n) return false;
+    if (n.kind === "ok" && !ir.edges.some((e) => e.source === id)) return true;
+    return n.label === "Конец" && !ir.edges.some((e) => e.source === id);
+  };
+  const token = (id: string) => {
+    if (isStart(id)) return "[*]";
+    if (isEnd(id)) return "[*]";
+    const n = byId.get(id);
+    return stateRef(n?.label || id);
+  };
+
   for (const e of ir.edges) {
-    const s =
-      start && e.source === start.id ? "[*]" : e.source;
-    const t = fin && e.target === fin.id && !ir.edges.some((x) => x.source === fin.id)
-      ? e.target
-      : e.target;
-    const left = s;
-    const right = t;
     const mid = e.label ? ` : ${e.label.replace(/\n/g, " ").trim()}` : "";
-    lines.push(`  ${left} --> ${right}${mid}`);
+    lines.push(`  ${token(e.source)} --> ${token(e.target)}${mid}`);
   }
   for (const n of ir.nodes) {
+    if (n.kind === "start" || isEnd(n.id)) continue;
     if (ir.edges.some((e) => e.source === n.id || e.target === n.id)) continue;
-    lines.push(`  ${n.id}`);
-  }
-  // Map start node edges from [*]
-  if (start) {
-    const hasStar = lines.some((l) => l.includes("[*]"));
-    if (!hasStar) {
-      const first = ir.edges.find((e) => e.source === start.id);
-      if (first) {
-        // already emitted with id; rewrite first occurrence
-        const idx = lines.findIndex((l) => l.includes(` ${start.id} -->`));
-        if (idx >= 0) {
-          lines[idx] = lines[idx].replace(` ${start.id} -->`, " [*] -->");
-        }
-      }
-    }
+    lines.push(`  ${stateRef(n.label || n.id)}`);
   }
   return lines.join("\n") + "\n";
 }

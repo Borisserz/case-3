@@ -3,10 +3,10 @@ import { describe, it } from "node:test";
 import { paperclipAction } from "./paperclipRoute.ts";
 
 describe("paperclipAction", () => {
-  it("reads a png as dashboard data, not as a photo", () => {
+  it("keeps a png as a photo, not dashboard OCR", () => {
     assert.equal(
-      paperclipAction({ name: "shot.png", type: "image/png" }),
-      "dashboard-png",
+      paperclipAction({ name: "AppIcon_V1_BistroCloche.png", type: "image/png" }),
+      "photo",
     );
   });
 

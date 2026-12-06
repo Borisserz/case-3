@@ -10,6 +10,8 @@ import { rememberCarriedRun } from "../domain/carriedRun";
 import {
   createFolder,
   deleteFolder,
+  fetchHistoryPage,
+  HISTORY_PAGE_SIZE,
   hydrateHistoryResult,
   loadFolders,
   loadHistory,
@@ -97,32 +99,63 @@ export function useReportHistory({
   const [history, setHistory] = useState<HistoryItem[]>(() => loadHistory());
   const [folders, setFolders] = useState<HistoryFolder[]>(() => loadFolders());
   const [historyReady, setHistoryReady] = useState(false);
+  const [historyHasMore, setHistoryHasMore] = useState(true);
+  const [historyLoadingMore, setHistoryLoadingMore] = useState(false);
+  const historyNextOffset = useRef(0);
+  const historyLoadLock = useRef(false);
   const restored = useRef(false);
 
   // Same scan a full reload uses. The sidebar used to call this only on mount,
   // so a chat written to disk stayed invisible until the page was opened again.
-  const refreshHistory = useCallback(async () => {
-    try {
-      const res = await fetch("/api/history", { cache: "no-store" });
-      if (!res.ok) return;
-      const data = (await res.json()) as {
-        items?: HistoryItem[];
-        folders?: HistoryFolder[];
-      };
-      if (Array.isArray(data.items) && data.items.length > 0) {
-        setHistory((prev) => mergeServerHistory(prev, data.items || []));
+  const refreshHistory = useCallback(async (mode: "reset" | "soft" = "soft") => {
+    const page = await fetchHistoryPage(0, HISTORY_PAGE_SIZE);
+    if (!page) return;
+    if (page.items.length > 0 || mode === "reset") {
+      setHistory((prev) =>
+        mode === "reset"
+          ? mergeServerHistory([], page.items)
+          : mergeServerHistory(prev, page.items),
+      );
+    }
+    if (page.folders.length > 0) {
+      setFolders((prev) => mergeServerFolders(prev, page.folders));
+    }
+    if (mode === "reset") {
+      historyNextOffset.current = page.items.length;
+      setHistoryHasMore(page.hasMore);
+    } else {
+      // Soft refresh keeps already-scrolled pages; only grow hasMore from total.
+      setHistoryHasMore((prev) => prev || page.hasMore);
+      if (historyNextOffset.current < page.items.length) {
+        historyNextOffset.current = page.items.length;
       }
-      if (Array.isArray(data.folders) && data.folders.length > 0) {
-        setFolders((prev) => mergeServerFolders(prev, data.folders || []));
-      }
-    } catch {
-      /* ignore offline/server not ready */
     }
   }, []);
 
+  const loadMoreHistory = useCallback(async () => {
+    if (!historyHasMore || historyLoadLock.current) return;
+    historyLoadLock.current = true;
+    setHistoryLoadingMore(true);
+    try {
+      const page = await fetchHistoryPage(
+        historyNextOffset.current,
+        HISTORY_PAGE_SIZE,
+      );
+      if (!page) return;
+      if (page.items.length) {
+        setHistory((prev) => mergeServerHistory(prev, page.items));
+        historyNextOffset.current += page.items.length;
+      }
+      setHistoryHasMore(page.hasMore);
+    } finally {
+      historyLoadLock.current = false;
+      setHistoryLoadingMore(false);
+    }
+  }, [historyHasMore]);
+
   useEffect(() => {
     let cancelled = false;
-    void refreshHistory().finally(() => {
+    void refreshHistory("reset").finally(() => {
       if (!cancelled) setHistoryReady(true);
     });
     return () => {
@@ -132,10 +165,10 @@ export function useReportHistory({
 
   useEffect(() => {
     const onPageShow = (event: PageTransitionEvent) => {
-      if (event.persisted) void refreshHistory();
+      if (event.persisted) void refreshHistory("soft");
     };
     const onVisible = () => {
-      if (document.visibilityState === "visible") void refreshHistory();
+      if (document.visibilityState === "visible") void refreshHistory("soft");
     };
     window.addEventListener("pageshow", onPageShow);
     document.addEventListener("visibilitychange", onVisible);
@@ -424,6 +457,9 @@ export function useReportHistory({
     setSidebarCollapsed,
     history,
     folders,
+    historyHasMore,
+    historyLoadingMore,
+    loadMoreHistory,
     rememberRun,
     openHistoryItem,
     onTogglePin,

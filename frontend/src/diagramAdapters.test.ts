@@ -22,6 +22,37 @@ describe("diagramAdapters", () => {
     assert.equal(detectDiagramType("A --> B", "sequence"), "sequence");
   });
 
+  it("prefers Mermaid header over a conflicting typeHint", () => {
+    assert.equal(
+      detectDiagramType("flowchart TD\n  A --> B\n", "sequence"),
+      "flowchart",
+    );
+    assert.equal(
+      detectDiagramType("sequenceDiagram\n  A->>B: hi\n", "flowchart"),
+      "sequence",
+    );
+  });
+
+  it("opens remade dialogue flowchart in the visual editor", () => {
+    const src = `flowchart TD
+  A(["Старт: «нужен счёт#quot;"]):::start
+  B("Менеджер"):::process
+  C("Склад"):::process
+  D(Счёт):::ok
+  A --> B --> C --> D
+`;
+    const { ir, warning } = parseDiagram(src, {
+      id: "dia_01",
+      title: "Диалог оформления счёта",
+      typeHint: "sequence",
+    });
+    assert.equal(warning, null);
+    assert.equal(ir.type, "flowchart");
+    assert.equal(ir.nodes.length, 4);
+    assert.equal(ir.edges.length, 3);
+    assert.match(ir.nodes[0].label, /нужен счёт»/);
+  });
+
   it("round-trips flowchart", () => {
     const src = "flowchart TD\n  A[Start]:::start --> B{Go?}:::decision\n";
     const { ir, warning } = parseDiagram(src, {
@@ -104,6 +135,56 @@ describe("diagramAdapters", () => {
     const out = serializeDiagram(ir);
     assert.match(out, /^stateDiagram/m);
     assert.match(out, /-->/);
+  });
+
+  it("keeps Cyrillic state labels and a single end [*] on round-trip", () => {
+    const src = `stateDiagram-v2
+  [*] --> Черновик
+  Черновик --> Подтверждён
+  Подтверждён --> В_доставке
+  В_доставке --> Доставлен
+  Подтверждён --> Отменён
+  Отменён --> [*]
+  Доставлен --> [*]
+`;
+    const { ir } = parseDiagram(src, {
+      id: "dia_01",
+      title: "Схема состояний заказа",
+      typeHint: "stateDiagram",
+    });
+    const labels = ir.nodes.map((n) => n.label);
+    assert.ok(labels.includes("Черновик"));
+    assert.ok(labels.includes("Подтверждён"));
+    assert.equal(ir.nodes.filter((n) => n.kind === "start").length, 1);
+    assert.equal(ir.nodes.filter((n) => n.kind === "ok").length, 1);
+    assert.ok(!labels.some((l) => /^n_/.test(l) || /^start(?:_\d+)?$/.test(l)));
+
+    const out = serializeDiagram(ir);
+    assert.match(out, /\[\*] -->/);
+    assert.match(out, /--> \[\*]/);
+    assert.doesNotMatch(out, /\bn_/);
+    assert.doesNotMatch(out, /\bstart_\d+\b/);
+    assert.match(out, /Черновик|\"Черновик\"/);
+  });
+
+  it("recovers labels from corrupted n_ / start_N mermaid", () => {
+    const src = `stateDiagram-v2
+  [*] --> n_Черновик
+  n_Черновик --> n_Подтверждён
+  n_Подтверждён --> n_Отменён
+  n_Отменён --> start_2
+  n_Подтверждён --> n_Доставлен
+  n_Доставлен --> start_3
+`;
+    const { ir } = parseDiagram(src, {
+      id: "dia_01",
+      title: "Схема состояний заказа",
+      typeHint: "stateDiagram",
+    });
+    assert.ok(ir.nodes.some((n) => n.label === "Черновик"));
+    assert.ok(ir.nodes.some((n) => n.label === "Подтверждён"));
+    assert.ok(!ir.nodes.some((n) => /^start(?:_\d+)?$/.test(n.label)));
+    assert.ok(!ir.nodes.some((n) => n.label.startsWith("n_")));
   });
 
   it("never fatals on unknown body — empty editable IR", () => {

@@ -15,6 +15,7 @@ from case3.chat_act import (
 from case3.diagram_types import (
     diagram_type_clarify_prompt,
     is_diagram_type_reply,
+    is_make_named_diagram_type,
     parse_diagram_type_choice,
 )
 from case3.turn_route import (
@@ -306,6 +307,24 @@ def plan_turn(
             edit_act=None,
             mode_hint=hint,
             reason="diagram_type_reply",
+            clarify_prompt=None,
+            note=None,
+            diagram_type=dtype,
+        )
+
+    # «сделай таймлайн» / «нарисуй карту» — type named, skip clarify.
+    if is_make_named_diagram_type(raw) and not has_diagram:
+        dtype = parse_diagram_type_choice(raw)
+        return TurnPlan(
+            route_version=ROUTE_VERSION,
+            kind="diagram",
+            steps=[TurnStep(kind="diagram")],
+            want_chat_chart=False,
+            want_chat_diagram=False,
+            build_media=_empty_build_media(),
+            edit_act=None,
+            mode_hint=hint,
+            reason="named_diagram_type",
             clarify_prompt=None,
             note=None,
             diagram_type=dtype,

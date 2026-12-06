@@ -8,7 +8,8 @@ import type { RunResult } from "./liberTypes";
 const KEY = "liber-report-history";
 const FOLDERS_KEY = "liber-history-folders";
 const LAST = "liber-last-report";
-const MAX = 24;
+/** Sidebar page size — matches backend HISTORY_PAGE_DEFAULT. */
+export const HISTORY_PAGE_SIZE = 40;
 
 export type HistoryItem = {
   id: string;
@@ -74,14 +75,14 @@ export function loadHistory(): HistoryItem[] {
         pinned: Boolean(h.pinned),
         folderId: h.folderId || null,
       })),
-    ).slice(0, MAX);
+    );
   } catch {
     return [];
   }
 }
 
 function writeHistory(list: HistoryItem[]): HistoryItem[] {
-  const next = sortHistory(list).slice(0, MAX);
+  const next = sortHistory(list);
   const serialized = JSON.stringify(next);
   try {
     sessionStorage.setItem(KEY, serialized);
@@ -210,6 +211,59 @@ export function mergeServerFolders(
     }
   }
   return writeFolders(result);
+}
+
+export type HistoryPage = {
+  items: HistoryItem[];
+  folders: HistoryFolder[];
+  total: number;
+  offset: number;
+  limit: number;
+  hasMore: boolean;
+};
+
+/** One page of sidebar chats from ``GET /api/history``. */
+export async function fetchHistoryPage(
+  offset = 0,
+  limit = HISTORY_PAGE_SIZE,
+): Promise<HistoryPage | null> {
+  try {
+    const res = await fetch(
+      `/api/history?offset=${Math.max(0, offset)}&limit=${Math.max(1, limit)}`,
+      { cache: "no-store" },
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      items?: HistoryItem[];
+      folders?: HistoryFolder[];
+      total?: number;
+      offset?: number;
+      limit?: number;
+      has_more?: boolean;
+    };
+    const items = Array.isArray(data.items) ? data.items : [];
+    const folders = Array.isArray(data.folders) ? data.folders : [];
+    const total =
+      typeof data.total === "number" ? data.total : items.length;
+    const pageOffset =
+      typeof data.offset === "number" ? data.offset : offset;
+    const pageLimit =
+      typeof data.limit === "number" ? data.limit : limit;
+    const hasMore =
+      typeof data.has_more === "boolean"
+        ? data.has_more
+        : pageOffset + items.length < total;
+    return {
+      items,
+      folders,
+      total,
+      offset: pageOffset,
+      limit: pageLimit,
+      hasMore,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export async function syncServerHistory(

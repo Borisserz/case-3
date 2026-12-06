@@ -45,8 +45,9 @@ export function modeSurfaces(mode?: string | null) {
     showReportPreview: m === "report" || m === "auto",
     /** Print PDF / DOCX of the report */
     showReportPdf: m === "report" || m === "auto",
-    /** Mermaid schema tab / cards */
-    showDiagram: m === "diagram" || m === "report" || m === "auto",
+    /** Mermaid schema tab / cards (chat can embed a schema without a report) */
+    showDiagram:
+      m === "diagram" || m === "report" || m === "auto" || m === "chat",
     /** PPTX + deck PDF twin */
     showPresentation: m === "presentation" || m === "auto",
     /** Diagram mode: schema only in rail (no Source clutter). Chat has no rail. */

@@ -127,7 +127,18 @@ _TITLE_LEAD = re.compile(
     r"^(?:ну[, ]+|пожалуйста[, ]+)?"
     r"(?:дай(?:те)?(?:\s+мне)?|покажи(?:те)?|скажи(?:те)?|назови(?:те)?|"
     r"проанализируй(?:те)?|разбери(?:те)?|открой(?:те)?|посмотри(?:те)?|"
-    r"объясни(?:те)?|сделай(?:те)?|расскажи(?:те)?|найди(?:те)?|выведи(?:те)?)\s+",
+    r"объясни(?:те)?|сделай(?:те)?|расскажи(?:те)?|найди(?:те)?|выведи(?:те)?|"
+    r"нарисуй(?:те)?|собери(?:те)?|построй(?:те)?|создай(?:те)?|сгенерируй(?:те)?|"
+    r"набросай(?:те)?)\s+"
+    # Optional artifact noun after the verb: «схему процесса», «отчёт», …
+    r"(?:(?:схем\w*|блок[-\s]?схем\w*|диаграмм\w*|карт\w*|майндмэп\w*|"
+    r"тайм\s*лайн\w*|timeline|отч[её]т\w*|презентац\w*|график\w*|таблиц\w*)"
+    r"(?:\s+\w+){0,3}\s*[:\-—,]?\s*)?",
+    re.IGNORECASE,
+)
+_TITLE_IMPERATIVE = re.compile(
+    r"^(?:нарисуй|сделай|собери|построй|создай|дай|покажи|сгенерируй|"
+    r"проанализируй|разбери)\w*\b",
     re.IGNORECASE,
 )
 _TITLE_META = re.compile(r"назван|как назвать|что это", re.IGNORECASE)
@@ -174,6 +185,15 @@ _PROVISIONAL_TITLES = frozenset(
         "презентация",
         "ответ",
         "чат",
+        # Diagram type-clarify answers must never become the sidebar name.
+        "сам",
+        "выбери сам",
+        "процесс",
+        "диалог",
+        "карта",
+        "таймлайн",
+        "состояния",
+        "auto",
     }
 )
 _TITLE_LABEL_PREFIX = re.compile(
@@ -198,7 +218,7 @@ def sanitize_session_title(raw: str) -> str:
     line = _TITLE_LABEL_PREFIX.sub("", line).strip()
     line = re.sub(r"[*_`#]+", "", line).strip()
     line = line.rstrip(" .!;,:").strip("\"'«»“”`").rstrip(" .!;,:")
-    if not line or _TITLE_BANNED_SHAPE.search(line):
+    if not line or _TITLE_BANNED_SHAPE.search(line) or _TITLE_IMPERATIVE.search(line):
         return ""
     words = line.split()
     if len(words) > 10:
@@ -214,14 +234,32 @@ def sanitize_session_title(raw: str) -> str:
 def session_title(user_text: str, source: str = "") -> str:
     """Heuristic sidebar name (fallback when the title LLM fails)."""
     from case3.dashboard_source import dashboard_title
+    from case3.diagram_types import is_diagram_type_reply, wants_diagram_type_pick
 
     named = dashboard_title(source or "")
     first = " ".join((user_text or "").strip().splitlines()[:1]).strip()
+    # «выбери сам» / «таймлайн» are routing answers, not chat topics.
+    if first and (
+        is_diagram_type_reply(first) or wants_diagram_type_pick(first)
+    ):
+        first = ""
     if first and "Длинный разбор в чат не пиши" not in (user_text or "") and not _TITLE_META.search(first):
-        topic = _TITLE_LEAD.sub("", first).strip(" ?.!,")
-        if topic and (topic.casefold() != first.casefold() or not _TITLE_LEAD.match(first)):
+        topic = _TITLE_LEAD.sub("", first).strip(" ?.!,;:—-")
+        # Drop a leftover artifact noun if the lead strip left only that.
+        topic = re.sub(
+            r"^(?:схем\w*|отч[её]т\w*|презентац\w*|график\w*|карт\w*)\s*[:\-—,]?\s*",
+            "",
+            topic,
+            flags=re.IGNORECASE,
+        ).strip(" ?.!,;:—-")
+        if topic:
             clipped = _clip_title(topic)
-            if len(clipped) >= 3:
+            # Keep topical leftovers; never ship a still-imperative command.
+            if (
+                len(clipped) >= 3
+                and not _TITLE_IMPERATIVE.search(clipped)
+                and not is_provisional_session_title(clipped)
+            ):
                 return clipped
     if named:
         return named
@@ -241,7 +279,13 @@ def try_session_title(
     if kept:
         return kept
 
+    from case3.diagram_types import is_diagram_type_reply, wants_diagram_type_pick
+
     plain = _plain_user_prompt(user_text)
+    # Type-clarify replies have no topic — name from Source / heuristic only.
+    if is_diagram_type_reply(plain) or wants_diagram_type_pick(plain):
+        return session_title("", source)
+
     source_head = ""
     for raw in (source or "").replace("\r\n", "\n").splitlines():
         line = raw.strip()
@@ -251,7 +295,6 @@ def try_session_title(
             continue
         source_head = line.lstrip("#").strip()
         break
-    system = load_prompt("chat_session_title").strip()
     kind_line = ""
     if kind:
         kind_line = f"Режим: {_KIND_LABEL.get(kind, kind)}.\n"
@@ -264,6 +307,7 @@ def try_session_title(
 
     text = ""
     try:
+        system = load_prompt("chat_session_title").strip()
         llm = client or _client(64, 20.0)
         text = _speak(
             llm,
@@ -1598,19 +1642,156 @@ def _js_num(value: float) -> str:
     return text or "0"
 
 
-def _chart_item_from_table(source: str, message: str) -> dict | None:
-    """One Chart.js chart from a markdown table. None when the table is not drawable."""
+_PROSE_CAPACITY = re.compile(
+    r"(?:у\s+(?:перв\w*|втор\w*|трет\w*|четверт\w*|пят\w*)\s+)?"
+    r"(?:цель\s*«([^»]+)»\s*,?\s*)?"
+    r"(?:статус\s*«([^»]+)»\s*,?\s*)?"
+    r"(?:и\s+)?ёмкост\w*\s+(\d+(?:[.,]\d+)?)",
+    re.IGNORECASE,
+)
+
+
+def _chart_item_from_prose(source: str, message: str) -> dict | None:
+    """Bar chart from prose like «ёмкость 30… ёмкость 35… ёмкость 40» (no markdown table)."""
     from case3.chat_act import chart_type_named
-    from case3.dashboard_source import table_chart_series
 
     named = chart_type_named(message)
     if named in {"scatter", "kpi"}:
         return None
-    spec = table_chart_series(source, message)
-    if not spec:
+    hits = list(_PROSE_CAPACITY.finditer(source or ""))
+    if len(hits) < 2:
         return None
-    labels = spec["labels"]
-    datasets = spec["datasets"]
+    labels: list[str] = []
+    values: list[float] = []
+    seen: set[tuple[str, float]] = set()
+    for index, match in enumerate(hits):
+        goal = (match.group(1) or "").strip()
+        status = (match.group(2) or "").strip()
+        raw_num = match.group(3).replace(",", ".")
+        try:
+            value = float(raw_num)
+        except ValueError:
+            continue
+        label = goal or status or f"Спринт {index + 1}"
+        if len(label) > 42:
+            label = label[:40] + "…"
+        key = (label.casefold(), value)
+        if key in seen:
+            continue
+        seen.add(key)
+        labels.append(label)
+        values.append(value)
+    if len(values) < 2:
+        return None
+    return _chart_item_from_series(
+        labels,
+        [{"label": "Ёмкость", "values": values}],
+        named=named,
+        caption="Ёмкость по спринтам",
+    )
+
+
+def _chart_item_from_formula(source: str, message: str) -> dict | None:
+    """Scatter/line from an explicit Source recipe (e.g. clipped y=sin x, range + step)."""
+    import math
+
+    from case3.chat_act import chart_type_named
+
+    text = source or ""
+    if not re.search(r"\by\s*=\s*sin\s*x\b", text, re.IGNORECASE):
+        return None
+    block = text
+    m15 = re.search(r"Пример\s*1\.15\b(.{0,1600})", text, re.IGNORECASE | re.DOTALL)
+    if m15:
+        block = m15.group(0)
+    range_m = re.search(
+        r"от\s*([0-9]+(?:[.,][0-9]+)?)\s*до\s*([0-9]+(?:[.,][0-9]+)?)",
+        block,
+        re.IGNORECASE,
+    )
+    step_m = re.search(r"шаг(?:ом)?\s*([0-9]+(?:[.,][0-9]+)?)", block, re.IGNORECASE)
+    if not range_m or not step_m:
+        return None
+    x0 = float(range_m.group(1).replace(",", "."))
+    x1 = float(range_m.group(2).replace(",", "."))
+    step = float(step_m.group(1).replace(",", "."))
+    if step <= 0 or x1 <= x0 or (x1 - x0) / step > 2000:
+        return None
+    clip_m = re.search(
+        r"y\s*=\s*([0-9]+(?:[.,][0-9]+)?)\s*и\s*y\s*=\s*-?([0-9]+(?:[.,][0-9]+)?)",
+        block,
+        re.IGNORECASE,
+    ) or re.search(
+        r"SIN\s*\([^)]+\)\s*>=\s*-([0-9]+(?:[.,][0-9]+)?)",
+        block,
+        re.IGNORECASE,
+    )
+    clip = abs(float(clip_m.group(1).replace(",", "."))) if clip_m else None
+    points: list[tuple[float, float]] = []
+    x = x0
+    # Inclusive end within float tolerance.
+    while x <= x1 + step * 0.5:
+        y = math.sin(x)
+        if clip is not None:
+            if y > clip:
+                y = clip
+            elif y < -clip:
+                y = -clip
+        points.append((round(x, 10), y))
+        x = round(x + step, 10)
+    if len(points) < 2:
+        return None
+    named = chart_type_named(message)
+    kind = named if named in {"scatter", "line", "area"} else "scatter"
+    color = _TABLE_CHART_COLORS[0]
+    if kind == "scatter":
+        data_js = ",".join(
+            "{x:" + _js_num(px) + ",y:" + _js_num(py) + "}" for px, py in points
+        )
+        html = (
+            "<canvas id='c' width='1100' height='560'></canvas><script>"
+            "new Chart(document.getElementById('c'),{"
+            "type:'scatter',data:{datasets:[{label:'y',data:["
+            + data_js
+            + "],showLine:true,backgroundColor:'"
+            + color
+            + "',borderColor:'"
+            + color
+            + "',pointRadius:2}]},"
+            "options:{responsive:false,"
+            "scales:{x:{ticks:{font:{size:16}}},y:{ticks:{font:{size:16}}}},"
+            "plugins:{legend:{display:true}}}});"
+            "</script>"
+        )
+        out_type = "scatter"
+    else:
+        labels = [_js_num(px) for px, _ in points]
+        values = [py for _, py in points]
+        return _chart_item_from_series(
+            labels,
+            [{"label": "y", "values": values}],
+            named=kind,
+            caption="y = sin x (по формуле из Source)",
+        )
+    caption = "y = sin x"
+    if clip is not None:
+        caption += f", |y|≤{_js_num(clip)}"
+    return {
+        "id": "cht_01",
+        "type": out_type,
+        "caption": caption,
+        "html": html,
+    }
+
+
+def _chart_item_from_series(
+    labels: list[str],
+    datasets: list[dict],
+    *,
+    named: str | None,
+    caption: str,
+    title: str = "",
+) -> dict:
     if named == "donut":
         datasets = datasets[:1]
     kind = named or ("grouped_bar" if len(datasets) > 1 else "bar")
@@ -1636,7 +1817,7 @@ def _chart_item_from_table(source: str, message: str) -> dict | None:
     for index, dataset in enumerate(datasets):
         color = _TABLE_CHART_COLORS[index % len(_TABLE_CHART_COLORS)]
         fill = ",fill:true" if kind == "area" else ""
-        numbers = ",".join(_js_num(value) for value in dataset["values"])
+        numbers = ",".join(_js_num(float(value)) for value in dataset["values"])
         series.append(
             "{label:"
             + _js_quote(str(dataset["label"]))
@@ -1661,16 +1842,39 @@ def _chart_item_from_table(source: str, message: str) -> dict | None:
         f"options:{{responsive:false,{extra}{scales}plugins:{{legend:{{display:true}}}}}}}});"
         "</script>"
     )
-    caption = str(datasets[0]["label"] if datasets else "") or "По данным таблицы"
-    title = str(spec.get("title") or "")
+    out_caption = caption
     if title and title not in {"Таблица PDF", "Экран"}:
-        caption = title
+        out_caption = title
     return {
         "id": "cht_01",
         "type": kind if kind != "grouped_bar" else "grouped_bar",
-        "caption": caption,
+        "caption": out_caption,
         "html": html,
     }
+
+
+def _chart_item_from_table(source: str, message: str) -> dict | None:
+    """One Chart.js chart from a markdown table, capacity prose, or Source formula."""
+    from case3.chat_act import chart_type_named
+    from case3.dashboard_source import table_chart_series
+
+    named = chart_type_named(message)
+    if named == "kpi":
+        return None
+    if named != "scatter":
+        spec = table_chart_series(source, message)
+        if spec:
+            labels = spec["labels"]
+            datasets = spec["datasets"]
+            caption = str(datasets[0]["label"] if datasets else "") or "По данным таблицы"
+            title = str(spec.get("title") or "")
+            return _chart_item_from_series(
+                labels, datasets, named=named, caption=caption, title=title
+            )
+        prose = _chart_item_from_prose(source, message)
+        if prose:
+            return prose
+    return _chart_item_from_formula(source, message)
 
 
 def _render_table_chart(
@@ -2003,6 +2207,13 @@ def generate_chat_diagram(
 
     llm = client or _client(2048, 60.0)
     message = latest_user_line(intent) or intent
+    from case3.diagram_types import is_diagram_type_reply, wants_diagram_type_pick
+
+    # «выбери сам» / bare type name: the ask lives in Source (prior clarify stub).
+    if is_diagram_type_reply(message) or wants_diagram_type_pick(message):
+        src_brief = (source or "").strip()
+        if src_brief and src_brief.casefold() != message.casefold():
+            message = src_brief[:2000]
     packet_context = (context_block or "").strip()
     if packet_context:
         mem_parts = [packet_context]

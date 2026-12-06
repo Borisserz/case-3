@@ -54,6 +54,22 @@ _TYPE_REPLY = re.compile(
     re.IGNORECASE,
 )
 
+# «перерисуй схему» / «схему другого типа» — ask which kind, don't silent-refine.
+_BARE_REDRAW = re.compile(
+    r"^(?:пожалуйста[, ]+)?"
+    r"(?:перерисуй|переделай|пересобери)\s+схем\w*\s*[.!?…]*$",
+    re.IGNORECASE,
+)
+_OTHER_KIND = re.compile(
+    r"(?:друг\w*\s+тип\w*|тип\w*\s+друг\w*|друг\w*\s+схем\w*)",
+    re.IGNORECASE,
+)
+_MAKE_VERB = re.compile(
+    r"^(?:пожалуйста[, ]+)?"
+    r"(?:сделай|нарисуй|собери|построй|сгенерируй)\b",
+    re.IGNORECASE,
+)
+
 
 def diagram_type_label(type_id: str) -> str:
     row = _CATALOG.get(type_id)
@@ -100,6 +116,47 @@ def is_diagram_type_reply(text: str | None) -> bool:
     if not _TYPE_REPLY.match(raw):
         return False
     return parse_diagram_type_choice(raw) is not None
+
+
+def wants_diagram_type_pick(text: str | None) -> bool:
+    """True when the user wants another schema kind but did not name one.
+
+    Covers bare «перерисуй схему», «другую схему», «схему другого типа».
+    Named types («таймлайн») and concrete edits («перерисуй схему проще») are False.
+    """
+    raw = (text or "").strip()
+    if not raw:
+        return False
+    choice = parse_diagram_type_choice(raw)
+    if choice is not None:
+        return False
+    if _BARE_REDRAW.match(raw):
+        return True
+    if not re.search(r"схем", raw, flags=re.IGNORECASE):
+        return False
+    return bool(_OTHER_KIND.search(raw))
+
+
+def is_make_named_diagram_type(text: str | None) -> bool:
+    """True for «сделай таймлайн» / «нарисуй карту» (type named, make verb).
+
+    Long briefs that say «отчёт» and casually mention «процесс» are not a
+    named-schema ask — that used to steal report builds into flowchart mode.
+    """
+    raw = (text or "").strip()
+    if not raw or not _MAKE_VERB.search(raw):
+        return False
+    choice = parse_diagram_type_choice(raw)
+    if not choice or choice == "auto":
+        return False
+    if choice == "flowchart" and len(raw) > 120:
+        if not re.search(
+            r"схем|диаграмм|flowchart|блок[-\s]?схем|процессн\w*\s+схем",
+            raw,
+            flags=re.IGNORECASE,
+        ):
+            return False
+    return True
 
 
 def force_diagrams_type(

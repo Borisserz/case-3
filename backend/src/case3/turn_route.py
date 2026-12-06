@@ -80,6 +80,18 @@ _CHART_FOLLOWUP = re.compile(
     r"легенд|ось|осям|подпис\w*|убери\s+итог|без\s+итог",
     re.IGNORECASE,
 )
+# After «какой график (или оба)?» — short confirmations must still draw.
+_BOTH_CHARTS_OK = re.compile(
+    r"^(?:пожалуйста[, ]+)?"
+    r"(?:(?:да|ок|хорошо|ага)[,!\s]+)?"
+    r"(?:"
+    r"(?:сделай(?:те)?|построй(?:те)?|нарисуй(?:те)?)\s+оба(?:\s+(?:график\w*|вариант\w*))?"
+    r"|оба\s+(?:сделай(?:те)?|построй(?:те)?|нарисуй(?:те)?)"
+    r"|оба\s+(?:график\w*|вариант\w*)(?:\s+(?:сделай(?:те)?|построй(?:те)?|нарисуй(?:те)?))?"
+    r")"
+    r"\s*[.!?…]*$",
+    re.IGNORECASE,
+)
 _DIAGRAM_FOLLOWUP = re.compile(
     r"добав\w*\s+узел|убер\w*\s+узел|перерисуй|направлени\w*\s+(?:слева|сверху)|"
     r"\blr\b|\btd\b|стрелк\w*|ветк\w*",
@@ -217,11 +229,18 @@ def photo_subject(text: str | None) -> str:
     return cleaned
 
 
+def affirms_both_charts(text: str | None) -> bool:
+    """True for «оба сделай» / «сделай оба графика» after a chart-choice ask."""
+    return bool(_BOTH_CHARTS_OK.match(_norm(text or "").strip()))
+
+
 def wants_chat_chart(text: str | None, *, has_prior_chart: bool = False) -> bool:
     """True when the user asks to draw a chart/graph or refines an inline chart."""
     raw = _norm(text or "")
     if _NEG_CHART.search(raw):
         return False
+    if affirms_both_charts(raw):
+        return True
     if _asked(_CHART_REQ, raw):
         return True
     if has_prior_chart and _asked(_CHART_FOLLOWUP, raw):

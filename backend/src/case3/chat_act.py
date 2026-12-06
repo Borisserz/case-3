@@ -295,6 +295,35 @@ def series_hue_edit(text: str | None) -> dict[str, str]:
     return parse_series_hues(raw)
 
 
+def category_hue_edit(text: str | None) -> dict[str, str]:
+    """Category/bar → hue when the user names a place or label, not the whole chart."""
+    raw = _norm(text or "").strip()
+    if not raw or creates_new_picture(raw):
+        return {}
+    if series_hue_edit(raw):
+        return {}
+    try:
+        from case3.chart_style import parse_category_hues
+    except ImportError:
+        return {}
+    return parse_category_hues(raw)
+
+
+def _category_hue_act(raw: str, mapping: dict[str, str]) -> ChatAct:
+    from case3.chart_style import HUE_SAY
+
+    pairs = tuple((str(k), str(v)) for k, v in mapping.items())
+    bits = [f"«{name}» в {HUE_SAY.get(hue, hue)}" for name, hue in pairs]
+    return ChatAct(
+        kind="revise",
+        op="recolor_category",
+        series_hues=pairs,
+        palette=pairs[0][1] if len(pairs) == 1 else "",
+        chart=chart_type_named(raw),
+        say="Крашу " + ", ".join(bits) + ". Остальные столбцы как были.",
+    )
+
+
 def next_deck_pack(current: str) -> str:
     """Next real deck skin. Empty and unknown start from Atelier."""
     cur = (current or "").strip().lower()
@@ -1197,6 +1226,9 @@ def _photo_or_chart(raw: str, *, has_photo: bool, has_chart: bool) -> ChatAct | 
         series = series_hue_edit(raw)
         if series:
             return _series_hue_act(raw, series)
+        categories = category_hue_edit(raw)
+        if categories:
+            return _category_hue_act(raw, categories)
         hue = hue_edit(raw)
         if hue:
             return _hue_act(raw, hue)
@@ -1287,6 +1319,18 @@ def parse_photo_edit(text: str | None) -> tuple[str, str] | None:
     if re.search(r"подпис", raw, re.IGNORECASE):
         return None
     if _document_not_photo(raw) or creates_new_picture(raw):
+        return None
+    # «сделай факт красным» / «сделай март розовым» match MAKE_STATE (noun + color)
+    # but are chart series/category edits, not photo pixel edits.
+    # Call parsers directly — *_hue_edit → asks_for_generated_photo would recurse.
+    try:
+        from case3.chart_style import parse_category_hues, parse_series_hues
+    except ImportError:
+        parse_series_hues = None  # type: ignore[assignment]
+        parse_category_hues = None  # type: ignore[assignment]
+    if parse_series_hues and parse_series_hues(raw):
+        return None
+    if parse_category_hues and parse_category_hues(raw):
         return None
     if not _photo_edit_request(raw):
         return None
@@ -2329,10 +2373,32 @@ def resolve_act(
                 say="Что заменить в списке? Напиши «в списке замени кассу на выручку».",
             )
         from case3.diagram_types import (
+            diagram_type_clarify_prompt,
             diagram_type_label,
             is_diagram_type_reply,
+            is_make_named_diagram_type,
             parse_diagram_type_choice,
+            wants_diagram_type_pick,
         )
+
+        if has_diagram and wants_diagram_type_pick(raw):
+            return ChatAct(
+                kind="revise",
+                op="ask",
+                say=diagram_type_clarify_prompt(),
+            )
+        if has_diagram and is_make_named_diagram_type(raw):
+            choice = parse_diagram_type_choice(raw)
+            say = (
+                f"Меняю схему на тип «{diagram_type_label(choice or '')}». "
+                "Новых чисел не добавлю."
+            )
+            return ChatAct(
+                kind="revise",
+                op="refine_diagram",
+                title=raw.strip(),
+                say=say,
+            )
 
         diagram_edit = parse_diagram_edit(raw)
         if diagram_edit is None and has_diagram and is_diagram_type_reply(raw):
@@ -2574,6 +2640,9 @@ def resolve_act(
         series = series_hue_edit(raw)
         if series and has_chart:
             return _series_hue_act(raw, series)
+        categories = category_hue_edit(raw)
+        if categories and has_chart:
+            return _category_hue_act(raw, categories)
         hue = hue_edit(raw)
         if hue and (
             has_chart

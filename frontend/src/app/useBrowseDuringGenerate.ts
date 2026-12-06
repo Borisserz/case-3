@@ -10,11 +10,13 @@ import {
 } from "react";
 import type { ActiveArtifact } from "../ArtifactRail";
 import {
+  applyMsgs,
   browsingComposerHint,
   isBrowsingAway,
   parkLiveSnapshot,
   routeMsgUpdate,
   shouldRestoreLive,
+  shouldSyncViewingToGenerating,
   type LiveChatSnapshot,
 } from "../domain/liveChatSession";
 import type { Msg, RunResult, SourceDraft } from "../domain/liberTypes";
@@ -82,18 +84,23 @@ export function useBrowseDuringGenerate({
       const gen = generatingRef.current;
       const view = viewingRef.current;
       const browsing = isBrowsingAway(gen, view);
-      const routed = routeMsgUpdate(
-        browsing,
-        msgsRef.current,
-        parkedRef.current,
-        update,
-      );
-      if (browsing && routed.parked) {
-        parkedRef.current = routed.parked;
-        setParkEpoch((n) => n + 1);
+      if (browsing && parkedRef.current) {
+        // Parked transcript is outside React state — patch the snapshot.
+        const routed = routeMsgUpdate(
+          true,
+          msgsRef.current,
+          parkedRef.current,
+          update,
+        );
+        if (routed.parked) {
+          parkedRef.current = routed.parked;
+          setParkEpoch((n) => n + 1);
+        }
         return;
       }
-      setMsgs(routed.visible);
+      // Chain against React's previous msgs — never msgsRef (stale after
+      // phrase-optimistic rollback + send in the same tick).
+      setMsgs((prev) => applyMsgs(prev, update));
     },
     [setMsgs],
   );
@@ -140,7 +147,14 @@ export function useBrowseDuringGenerate({
     const id = (headId || loadOpenChat() || "").trim() || null;
     generatingRef.current = id;
     setGeneratingHeadId(id);
-    if (!viewingRef.current && id) {
+    if (
+      id &&
+      shouldSyncViewingToGenerating({
+        newHeadId: id,
+        viewingHeadId: viewingRef.current,
+        parked: Boolean(parkedRef.current),
+      })
+    ) {
       viewingRef.current = id;
       setViewingHeadId(id);
     }
@@ -155,7 +169,14 @@ export function useBrowseDuringGenerate({
     if (parked) {
       parkedRef.current = { ...parked, headId: id };
     }
-    if (!isBrowsingAway(id, viewingRef.current)) {
+    // Same desk, new run_id (next turn) must not look like «browse away».
+    if (
+      shouldSyncViewingToGenerating({
+        newHeadId: id,
+        viewingHeadId: viewingRef.current,
+        parked: Boolean(parked),
+      })
+    ) {
       viewingRef.current = id;
       setViewingHeadId(id);
     }

@@ -250,6 +250,11 @@ describe("liberRunHelpers", () => {
     assert.equal(deck.showReportPreview, false);
     assert.equal(deck.showDiagram, false);
     assert.equal(deck.showPresentation, true);
+
+    const chat = modeSurfaces("chat");
+    assert.equal(chat.showDiagram, true);
+    assert.equal(chat.showReportPdf, false);
+    assert.equal(chat.showSource, false);
   });
 
   it("formatRunStatusError includes chart + TeX tail", () => {

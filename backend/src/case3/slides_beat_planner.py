@@ -41,11 +41,11 @@ _MODE_ARCS: dict[str, list[str]] = {
     ],
     "performance": [
         "title",
-        "chart_hero",
         "chart_split",
+        "chart_hero",
         "table_hero",
+        "chart_split",
         "scorecard",
-        "card_row",
         "callout",
         "closing",
     ],
@@ -53,9 +53,10 @@ _MODE_ARCS: dict[str, list[str]] = {
         "title",
         "section",
         "scorecard",
-        "card_row",
+        "chart_split",
+        "table_hero",
         "chart_hero",
-        "section",
+        "chart_split",
         "callout",
         "closing",
     ],
@@ -447,10 +448,11 @@ def _reserve_media_beats(
     out = list(beats)
     need: list[str] = []
     have_charts = sum(1 for b in out if b in ("chart_hero", "chart_split"))
-    # Leave room for title/closing/story; still prefer denser chart coverage.
-    want_charts = min(max(0, int(n_charts)), 5, max(0, len(out) - 3))
+    # Prefer denser chart+text coverage when Source yielded many cht_*.
+    # Leave title+closing; fill the middle with chart_split first (copy + chart).
+    want_charts = min(max(0, int(n_charts)), 6, max(0, len(out) - 2))
     for i in range(max(0, want_charts - have_charts)):
-        need.append("chart_hero" if i % 2 == 0 else "chart_split")
+        need.append("chart_split" if i % 2 == 0 else "chart_hero")
     have_media = sum(1 for b in out if b in ("media_hero", "media_split"))
     for i in range(max(0, min(n_figs, 5) - have_media)):
         need.append("media_hero" if i % 2 == 0 else "media_split")
@@ -595,7 +597,8 @@ def format_beat_overlay(plan: BeatPlan) -> str:
         "| `compare` | exactly two opposing calls (scale/pause, win/miss, love/friction) | three or more peers |",
         "| `timeline` | ordered steps or timeboxes | an unordered list |",
         "| `table_hero` | a real grid; status cell may be `Масштаб` / `Пауза` / `Держать` | a sentence |",
-        "| `chart_hero` / `chart_split` | a real chart id | no chart |",
+        "| `chart_split` | a chart id plus 1–2 sentences of insight beside it | no chart |",
+        "| `chart_hero` | a chart that should dominate the slide | prefer `chart_split` when copy fits |",
         "| `card_row` | three parallel items, each a full sentence | two items (`compare`) or one (`callout`) |",
         "| `callout` | one named claim (term + definition) | a voice line from a person |",
         "| `quote` | a sentence someone actually said, plus who said it | a claim with no speaker |",

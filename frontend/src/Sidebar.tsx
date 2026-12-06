@@ -1,6 +1,6 @@
 /** Liber left rail — New · Pinned · Folders · Recent · Settings (Codex-style). */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useConfirm } from "./ConfirmModal";
 import {
   IconChevron,
@@ -10,8 +10,8 @@ import {
   IconPin,
   IconPlus,
   IconSettings,
-  IconTrash,
 } from "./icons";
+import { clampMenuPoint } from "./domain/historyRowMenu";
 import {
   historyInFolder,
   type HistoryFolder,
@@ -44,6 +44,10 @@ type Props = {
   busy?: boolean;
   /** History head currently generating — show pulse; row stays clickable. */
   generatingRunId?: string | null;
+  /** Infinite scroll: older chats when the list nears the bottom. */
+  hasMoreHistory?: boolean;
+  historyLoadingMore?: boolean;
+  onLoadMoreHistory?: () => void;
 };
 
 function formatMeta(savedAt: number): string {
@@ -54,6 +58,12 @@ function formatMeta(savedAt: number): string {
     minute: "2-digit",
   });
 }
+
+type RowMenuState = {
+  x: number;
+  y: number;
+  folderOpen: boolean;
+};
 
 function HistoryRow({
   item,
@@ -74,11 +84,70 @@ function HistoryRow({
   busy: boolean;
   generating?: boolean;
 }) {
-  const [menu, setMenu] = useState(false);
+  const [menu, setMenu] = useState<RowMenuState | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const confirm = useConfirm();
+
+  useEffect(() => {
+    if (!menu) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenu(null);
+    };
+    const onPointer = (event: MouseEvent) => {
+      if (menuRef.current?.contains(event.target as Node)) return;
+      setMenu(null);
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("mousedown", onPointer);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mousedown", onPointer);
+    };
+  }, [menu]);
+
+  useEffect(() => {
+    if (!menu || !menuRef.current) return;
+    const id = window.requestAnimationFrame(() => {
+      const node = menuRef.current;
+      if (!node) return;
+      const box = node.getBoundingClientRect();
+      const next = clampMenuPoint(
+        { x: menu.x, y: menu.y },
+        { width: box.width, height: box.height },
+        { width: window.innerWidth, height: window.innerHeight },
+      );
+      if (next.x === menu.x && next.y === menu.y) return;
+      setMenu((cur) => (cur ? { ...cur, x: next.x, y: next.y } : cur));
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [menu]);
+
+  const askDelete = () => {
+    void (async () => {
+      const ok = await confirm({
+        title: "Удалить чат?",
+        eyebrow: "чат · удаление",
+        message: `Чат «${item.title}» пропадёт из списка.`,
+        confirmLabel: "Удалить",
+        danger: true,
+      });
+      if (ok) onDelete();
+    })();
+  };
+
   return (
     <li
       className={`liber-hist-row${item.pinned ? " is-pinned" : ""}${generating ? " is-generating" : ""}`}
+      onContextMenu={(event) => {
+        if (busy) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setMenu({
+          x: event.clientX,
+          y: event.clientY,
+          folderOpen: false,
+        });
+      }}
     >
       <button
         type="button"
@@ -103,88 +172,83 @@ function HistoryRow({
           {formatMeta(item.savedAt)}
         </span>
       </button>
-      <div className="liber-hist-actions">
-        <button
-          type="button"
-          className={`liber-hist-act${item.pinned ? " is-on" : ""}`}
-          title={item.pinned ? "Открепить" : "Закрепить"}
-          aria-label={item.pinned ? "Открепить" : "Закрепить"}
-          disabled={busy}
-          onClick={(e) => {
-            e.stopPropagation();
-            onTogglePin();
-          }}
+      {menu ? (
+        <div
+          ref={menuRef}
+          className="liber-hist-context"
+          role="menu"
+          style={{ left: menu.x, top: menu.y }}
         >
-          <IconPin size={14} />
-        </button>
-        <div className="liber-hist-menu-wrap">
           <button
             type="button"
-            className={`liber-hist-act${menu ? " is-on" : ""}`}
-            title="В папку"
-            aria-label="Переместить в папку"
-            aria-expanded={menu}
+            role="menuitem"
             disabled={busy}
-            onClick={(e) => {
-              e.stopPropagation();
-              setMenu((v) => !v);
+            onClick={() => {
+              onTogglePin();
+              setMenu(null);
             }}
           >
-            <IconFolder size={14} />
+            {item.pinned ? "Открепить" : "Закрепить"}
           </button>
-          {menu ? (
-            <div className="liber-hist-menu" role="menu">
-              <button
-                type="button"
-                role="menuitem"
-                className={!item.folderId ? "is-active" : undefined}
-                onClick={() => {
-                  onMoveToFolder(null);
-                  setMenu(false);
-                }}
-              >
-                Без папки
-              </button>
-              {folders.map((f) => (
+          <div className="liber-hist-context-sub">
+            <button
+              type="button"
+              role="menuitem"
+              aria-expanded={menu.folderOpen}
+              disabled={busy}
+              onClick={() =>
+                setMenu((cur) =>
+                  cur ? { ...cur, folderOpen: !cur.folderOpen } : cur,
+                )
+              }
+            >
+              В папку
+              <IconChevron size={12} className={menu.folderOpen ? "is-open" : ""} />
+            </button>
+            {menu.folderOpen ? (
+              <div className="liber-hist-context-folders" role="group">
                 <button
-                  key={f.id}
                   type="button"
                   role="menuitem"
-                  className={item.folderId === f.id ? "is-active" : undefined}
+                  className={!item.folderId ? "is-active" : undefined}
                   onClick={() => {
-                    onMoveToFolder(f.id);
-                    setMenu(false);
+                    onMoveToFolder(null);
+                    setMenu(null);
                   }}
                 >
-                  {f.name}
+                  Без папки
                 </button>
-              ))}
-            </div>
-          ) : null}
+                {folders.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    role="menuitem"
+                    className={item.folderId === f.id ? "is-active" : undefined}
+                    onClick={() => {
+                      onMoveToFolder(f.id);
+                      setMenu(null);
+                    }}
+                  >
+                    {f.name}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            role="menuitem"
+            className="is-danger"
+            disabled={busy}
+            onClick={() => {
+              setMenu(null);
+              askDelete();
+            }}
+          >
+            Удалить
+          </button>
         </div>
-        <button
-          type="button"
-          className="liber-hist-act liber-hist-act-danger"
-          title="Удалить чат"
-          aria-label={`Удалить чат ${item.title}`}
-          disabled={busy}
-          onClick={(e) => {
-            e.stopPropagation();
-            void (async () => {
-              const ok = await confirm({
-                title: "Удалить чат?",
-                eyebrow: "чат · удаление",
-                message: `Чат «${item.title}» пропадёт из списка.`,
-                confirmLabel: "Удалить",
-                danger: true,
-              });
-              if (ok) onDelete();
-            })();
-          }}
-        >
-          <IconTrash size={14} />
-        </button>
-      </div>
+      ) : null}
     </li>
   );
 }
@@ -351,9 +415,29 @@ export function Sidebar({
   onSettings,
   busy = false,
   generatingRunId = null,
+  hasMoreHistory = false,
+  historyLoadingMore = false,
+  onLoadMoreHistory,
 }: Props) {
   const [creating, setCreating] = useState(false);
   const [folderName, setFolderName] = useState("");
+  const historyScrollRef = useRef<HTMLDivElement | null>(null);
+
+  // Short lists that do not overflow still need paging — fill until scroll appears.
+  useEffect(() => {
+    if (collapsed || !hasMoreHistory || historyLoadingMore || !onLoadMoreHistory) {
+      return;
+    }
+    const el = historyScrollRef.current;
+    if (!el) return;
+    if (el.scrollHeight <= el.clientHeight + 8) onLoadMoreHistory();
+  }, [
+    collapsed,
+    hasMoreHistory,
+    historyLoadingMore,
+    history.length,
+    onLoadMoreHistory,
+  ]);
 
   const pinned = useMemo(
     () => history.filter((h) => h.pinned),
@@ -425,7 +509,20 @@ export function Sidebar({
       </button>
 
       {!collapsed ? (
-        <div className="liber-sidebar-history" role="navigation" aria-label="Чаты">
+        <div
+          ref={historyScrollRef}
+          className="liber-sidebar-history"
+          role="navigation"
+          aria-label="Чаты"
+          onScroll={() => {
+            if (!onLoadMoreHistory || !hasMoreHistory || historyLoadingMore) return;
+            const el = historyScrollRef.current;
+            if (!el) return;
+            if (el.scrollHeight - el.scrollTop - el.clientHeight < 96) {
+              onLoadMoreHistory();
+            }
+          }}
+        >
           {history.length === 0 && folders.length === 0 ? (
             <p className="liber-sidebar-history-empty">
               Пока пусто — соберите первый отчёт.
@@ -561,6 +658,12 @@ export function Sidebar({
                     ))}
                   </ul>
                 </div>
+              ) : null}
+
+              {hasMoreHistory || historyLoadingMore ? (
+                <p className="liber-sidebar-history-more" aria-live="polite">
+                  {historyLoadingMore ? "Загружаю…" : "Прокрутите ниже — ещё чаты"}
+                </p>
               ) : null}
             </div>
           )}

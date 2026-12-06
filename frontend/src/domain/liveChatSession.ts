@@ -22,8 +22,33 @@ export function isBrowsingAway(
   return Boolean(gen && view && gen !== view);
 }
 
-function applyMsgs(prev: Msg[], update: MsgUpdater): Msg[] {
+/**
+ * A new run_id on the same desk is not «browse away».
+ * Only a parked snapshot (user opened another history row) keeps viewing fixed.
+ */
+export function shouldSyncViewingToGenerating(input: {
+  newHeadId: string;
+  viewingHeadId: string | null | undefined;
+  parked: boolean;
+}): boolean {
+  const next = input.newHeadId.trim();
+  if (!next) return false;
+  if (!input.parked) return true;
+  const view = (input.viewingHeadId || "").trim();
+  return !view || view === next;
+}
+
+export function applyMsgs(prev: Msg[], update: MsgUpdater): Msg[] {
   return typeof update === "function" ? update(prev) : update;
+}
+
+/** Chain functional msg updates like React setState — never against a stale snapshot. */
+export function reduceMsgUpdates(start: Msg[], updates: MsgUpdater[]): Msg[] {
+  let msgs = start;
+  for (const update of updates) {
+    msgs = applyMsgs(msgs, update);
+  }
+  return msgs;
 }
 
 /** While away, live pipeline updates patch the parked msgs — not the open chat. */

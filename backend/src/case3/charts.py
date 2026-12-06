@@ -85,8 +85,8 @@ def presentation_chart_aim(budget: int) -> int:
     """How many charts a presentation-only run should try to build.
 
     Report TeX often fills the UI budget; deck mode used to soft-ask «1–N» and
-    frequently returned a single chart. Aim high within budget, cap at 5 so the
-    deck stays slide-paced.
+    frequently returned a single chart. Aim high within budget, cap at 6 so
+    chart+text slides stay dense without flooding the deck.
     """
     try:
         b = max(0, int(budget or 0))
@@ -94,7 +94,7 @@ def presentation_chart_aim(budget: int) -> int:
         return 0
     if b <= 0:
         return 0
-    return max(1, min(b, 5))
+    return max(1, min(b, 6))
 
 
 def chart_timeout_s() -> float:

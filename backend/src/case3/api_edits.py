@@ -87,6 +87,14 @@ class DiagramEditBody(BaseModel):
 
 class DiagramRegenBody(BaseModel):
     palette: str | None = Field(default=None)
+    preferred_type: str | None = Field(
+        default=None,
+        description="Force Mermaid type on regenerate (Liber «Ещё вариант»).",
+    )
+    diagram_id: str | None = Field(
+        default=None,
+        description="Prefer this diagram's type when preferred_type is omitted.",
+    )
 
 
 class DiagramRefineBody(BaseModel):
@@ -367,6 +375,8 @@ async def regenerate_run_diagrams(
             pass
     default_palette = str(run_meta.get("chart_palette") or run_meta.get("image_style_pack") or "atelier")
     palette = normalize_palette_id((body.palette if body else None) or default_palette)
+    preferred_type = (body.preferred_type if body else None) or None
+    prefer_diagram_id = (body.diagram_id if body else None) or None
     try:
         result = await asyncio.to_thread(
             partial(
@@ -374,6 +384,8 @@ async def regenerate_run_diagrams(
                 out_dir,
                 palette=palette,
                 client=LLMClient(LLMConfig.from_env()),
+                preferred_type=preferred_type,
+                prefer_diagram_id=prefer_diagram_id,
             )
         )
     except DiagramEditError as exc:

@@ -40,6 +40,8 @@ services:
     environment:
       CASE3_TEX_LOCAL: "1"
       CASE3_PORT: ${CASE3_PORT:-8000}
+      # Prefer /app/src over site-packages so overlay copies to src/ take effect.
+      PYTHONPATH: /app/src
       DASHBOARD_SERVICE_URL: http://stimulsoft:${VIEWER_PORT:-8040}
       DASHBOARD_PUBLIC_URL: "${DASHBOARD_PUBLIC_URL:-http://127.0.0.1:8040}"
     extra_hosts:
@@ -47,6 +49,8 @@ services:
     volumes:
       - ./backend/runs:/app/runs
       - ./backend/local:/app/local
+      - ./backend/src:/app/src:ro
+      - ./backend/prompt:/app/prompt:ro
     ports:
       # Слева — порт на Windows. 8000 на хосте занят image-моделью, поэтому снаружи 8010.
       - "${CASE3_BACKEND_HOST_PORT:-8010}:${CASE3_PORT:-8000}"

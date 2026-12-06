@@ -51,13 +51,19 @@ export function reviseSurface(
     return "deck";
   }
   if (op === "retitle" && titleOn === "deck") return "deck";
+  // Chart type/style edits soft-rebuild the deck twin; prefer presentation rail
+  // when the backend did not already send an explicit surface/surfaces list.
   if (
-    op === "rewrite" ||
-    op === "recolor_charts" ||
     op === "retype_charts" ||
     op === "retype_chart" ||
+    op === "recolor_charts" ||
     op === "restyle_chart" ||
-    op === "filter_chart" ||
+    op === "filter_chart"
+  ) {
+    return "deck";
+  }
+  if (
+    op === "rewrite" ||
     op === "undo" ||
     op === "redo" ||
     op === "retitle" ||

@@ -347,6 +347,84 @@ def nest_orphan_scale_titles(html: str) -> str:
     return out
 
 
+def _canvas_dom_id(fragment: str) -> str:
+    m = re.search(r"""<canvas\b[^>]*\bid\s*=\s*['"]([^'"]+)['"]""", fragment or "", re.I)
+    return (m.group(1) if m else "c1").strip() or "c1"
+
+
+def _repair_prompt_stub_comment(html: str) -> str:
+    """Turn prompt-stub ``/* full Chart.js: type:… data:{…}; options:{…}`` into ``new Chart``.
+
+    The TeX prompt example used a comment stub; models often copy it (sometimes
+    without closing ``*/``) instead of a real Chart.js call — PNG then dies with
+    ``Invalid or unexpected token`` / blank READY.
+    """
+    if not (html or "").strip():
+        return html
+    if re.search(r"\bnew\s+Chart\s*\(", html, flags=re.I):
+        return html
+    if not re.search(r"/\*\s*full\s+Chart\.js", html, flags=re.I):
+        return html
+
+    def _fix_script(match: re.Match[str]) -> str:
+        open_tag, body, close_tag = match.group(1), match.group(2), match.group(3)
+        if re.search(r"\bnew\s+Chart\s*\(", body, flags=re.I):
+            return match.group(0)
+        stub = re.search(
+            r"/\*\s*full\s+Chart\.js\s*:\s*(.*?)(?:\*/|$)",
+            body,
+            flags=re.I | re.S,
+        )
+        if not stub:
+            return match.group(0)
+        payload = stub.group(1).strip()
+        # Drop trailing READY raf the model glued after the pseudo-config.
+        payload = _READY_RAF_SHELL.sub("", payload)
+        payload = _READY_ASSIGN.sub("", payload)
+        payload = payload.strip().rstrip(";").strip()
+        type_m = re.search(
+            r"""type\s*:\s*['"]([\w]+)['"]""",
+            payload,
+            flags=re.I,
+        )
+        data_m = re.search(r"\bdata\s*:", payload, flags=re.I)
+        if not type_m or data_m is None:
+            return match.group(0)
+        ctype = type_m.group(1)
+        alias = {
+            "donut": "doughnut",
+            "grouped_bar": "bar",
+            "stacked_bar": "bar",
+            "horizontal_bar": "bar",
+            "area": "line",
+        }
+        ctype = alias.get(ctype.lower(), ctype)
+        # Rebuild from first `data:` — keep data + optional options as object fields.
+        rest = payload[data_m.start() :]
+        # Normalize `data:{…}; options:{…}` → `data:{…}, options:{…}`
+        rest = re.sub(r"\}\s*;\s*(?=options\s*:)", "},", rest, count=1, flags=re.I)
+        rest = rest.rstrip().rstrip(";").strip()
+        canvas_id = _canvas_dom_id(html)
+        index_axis = ""
+        if re.search(r"horizontal_bar", payload, flags=re.I) and "indexAxis" not in rest:
+            index_axis = "indexAxis:'y',"
+        if "options" in rest.casefold():
+            cfg = f"{{type:'{ctype}',{index_axis}{rest}}}"
+        else:
+            cfg = f"{{type:'{ctype}',{index_axis}{rest},options:{{animation:false}}}}"
+        rebuilt = (
+            f"new Chart(document.getElementById('{canvas_id}'),{cfg});"
+            f"{_DEFER_READY}"
+        )
+        return f"{open_tag}{rebuilt}{close_tag}"
+
+    return re.sub(
+        r"(?is)(<script\b[^>]*>)(.*?)(</script>)",
+        _fix_script,
+        html,
+    )
+
+
 def sanitize_chart_html(html: str) -> str:
     text = (html or "").strip()
     if not text:
@@ -368,8 +446,8 @@ def sanitize_chart_html(html: str) -> str:
     text = text.strip()
     if not text:
         raise ChartHtmlError("chart html empty after sanitize")
-    # Our product type is `donut`, but Chart.js controller name is `doughnut`.
-    # Normalize here so every render path (chat, edit, rebuild, slides) stays valid.
+    text = _repair_prompt_stub_comment(text)
+    # Catalog aliases → Chart.js controller names (every render path).
     text = re.sub(
         r"""(type\s*:\s*['"])donut(['"])""",
         r"\1doughnut\2",
@@ -377,8 +455,21 @@ def sanitize_chart_html(html: str) -> str:
         flags=re.I,
     )
     text = re.sub(
-        r"""(type\s*:\s*['"])horizontal_bar(['"])""",
+        r"""(type\s*:\s*['"])(?:grouped_bar|stacked_bar|horizontal_bar)(['"])""",
         r"\1bar\2",
+        text,
+        flags=re.I,
+    )
+    text = re.sub(
+        r"""(type\s*:\s*['"])area(['"])""",
+        r"\1line\2",
+        text,
+        flags=re.I,
+    )
+    # LLM typo: datasets:[{…}}]  (extra } before ]) → datasets:[{…}]
+    text = re.sub(
+        r"(datasets\s*:\s*\[(?:[^\[\]]|\[[^\]]*\])*\})\s*\}(\s*\])",
+        r"\1\2",
         text,
         flags=re.I,
     )

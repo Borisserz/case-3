@@ -10,7 +10,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     CASE3_TEX_LOCAL=1 \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
-    CASE3_PORT=8000
+    CASE3_PORT=8000 \
+    PYTHONPATH=/app/src
 
 RUN apt-get update && \
     apt-get install --no-install-recommends -y \

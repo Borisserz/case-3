@@ -399,12 +399,56 @@ def _deck_chart_ids(deck: dict[str, Any]) -> set[str]:
     return out
 
 
-def _chart_hero_slide(cid: str, *, title: str | None = None) -> dict[str, Any]:
+def _series_insight_line(ir: dict[str, Any] | None, fallback: str) -> str:
+    """Short copy for an injected chart slide — categories, not a title echo."""
+    if isinstance(ir, dict):
+        cats = [
+            str(c).strip()
+            for c in (ir.get("categories") or [])
+            if str(c or "").strip()
+        ]
+        if len(cats) >= 2:
+            return _clip_label(" · ".join(cats[:5])) or fallback
+        series = ir.get("series") if isinstance(ir.get("series"), list) else []
+        names = [
+            str(s.get("name") or "").strip()
+            for s in series
+            if isinstance(s, dict) and str(s.get("name") or "").strip()
+        ]
+        names = [n for n in names if n.casefold() not in {"series", "серия", "доля"}]
+        if len(names) >= 2:
+            return _clip_label(" · ".join(names[:4])) or fallback
+    return fallback
+
+
+def _chart_dense_slide(
+    cid: str,
+    *,
+    title: str | None = None,
+    insight: str | None = None,
+    prefer_split: bool = True,
+) -> dict[str, Any]:
+    """One chart slide; prefer chart_split with insight copy beside the plot."""
+    label = _clip_label(title) or "Ключевые показатели"
+    note = _clip_label(insight) or label
+    if prefer_split and note.casefold() != label.casefold():
+        return {
+            "id": f"s_native_{cid}",
+            "layout": "chart_split",
+            "title": label,
+            "chart_id": cid,
+            "body": note,
+            "takeaway": note,
+            "caption": label,
+        }
+    # Title-only copy reads as a bare chart — keep hero, put insight in caption.
     return {
         "id": f"s_native_{cid}",
         "layout": "chart_hero",
-        "title": _clip_label(title) or "Ключевые показатели",
+        "title": label,
         "chart_id": cid,
+        "takeaway": note if note.casefold() != label.casefold() else "",
+        "caption": note if note.casefold() != label.casefold() else label,
     }
 
 
@@ -423,6 +467,25 @@ def ensure_deck_charts(
         cap = (titles or {}).get(cid) or ""
         if cid and cap and title.startswith("График "):
             s["title"] = _clip_label(cap)
+        # Bare chart_hero → chart_split only when caption is real insight, not a title echo.
+        if (
+            cid
+            and str(s.get("layout") or "") == "chart_hero"
+            and not str(s.get("body") or "").strip()
+            and not (s.get("bullets") or [])
+        ):
+            note = _clip_label(cap or str(s.get("caption") or ""))
+            if (
+                note
+                and note.casefold() != title.casefold()
+                and len(note) >= 12
+            ):
+                s["layout"] = "chart_split"
+                s["body"] = note
+                if not str(s.get("takeaway") or "").strip():
+                    s["takeaway"] = note
+                if not str(s.get("caption") or "").strip():
+                    s["caption"] = note
     if not series_by_id:
         return []
     present = _deck_chart_ids(deck)
@@ -446,9 +509,16 @@ def ensure_deck_charts(
         insert_at = len(slides)
     injected: list[str] = []
     for j, cid in enumerate(missing):
+        label = (titles or {}).get(cid) or None
+        insight = _series_insight_line(series_by_id.get(cid), _clip_label(label) or "")
         slides.insert(
             insert_at + j,
-            _chart_hero_slide(cid, title=(titles or {}).get(cid) or None),
+            _chart_dense_slide(
+                cid,
+                title=label,
+                insight=insight,
+                prefer_split=True,
+            ),
         )
         injected.append(cid)
     deck["slides"] = slides

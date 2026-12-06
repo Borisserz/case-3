@@ -205,17 +205,50 @@ def _load_generate_system(*, max_diagrams: int, palette: str) -> str:
     )
 
 
+def _existing_diagram_type(
+    out_dir: Path,
+    *,
+    preferred_type: str | None = None,
+    prefer_id: str | None = None,
+) -> str | None:
+    """Type for «Ещё вариант»: explicit → matching id → first diagram."""
+    from case3.diagram_types import DIAGRAM_TYPE_IDS
+
+    if preferred_type and preferred_type in DIAGRAM_TYPE_IDS:
+        return preferred_type
+    try:
+        fj = _load_fj(out_dir)
+    except DiagramEditError:
+        return None
+    rows = fj.get("diagrams") if isinstance(fj.get("diagrams"), list) else []
+    if prefer_id:
+        for item in rows:
+            if isinstance(item, dict) and str(item.get("id") or "") == prefer_id:
+                dtype = str(item.get("type") or "").strip()
+                return dtype if dtype in DIAGRAM_TYPE_IDS else None
+    for item in rows:
+        if not isinstance(item, dict):
+            continue
+        dtype = str(item.get("type") or "").strip()
+        if dtype in DIAGRAM_TYPE_IDS:
+            return dtype
+    return None
+
+
 def regenerate_diagrams_in_run(
     out_dir: Path,
     *,
     palette: str = "atelier",
     client: _Completer,
     skip_repair: bool = False,
+    preferred_type: str | None = None,
+    prefer_diagram_id: str | None = None,
 ) -> dict[str, Any]:
     """Full LLM regenerate of diagrams[] (+ optional repair). No TeX/PDF.
 
     Uses ``complete_diagrams`` so a Mermaid parse/render failure triggers silent
     LLM retries before the draft is shown in Liber.
+    Forces the same Mermaid type as the open/first diagram («Ещё вариант»).
     """
     from case3.diagram_generate import complete_diagrams, diagrams_pass_render
     from case3.diagram_render import mermaid_syntax_ok
@@ -229,6 +262,11 @@ def regenerate_diagrams_in_run(
     intent = str(meta.get("intent") or "")
     max_d = int(meta.get("max_diagrams") or 2)
     max_d = max(1, min(max_d, 3))
+    force_type = _existing_diagram_type(
+        out_dir,
+        preferred_type=preferred_type,
+        prefer_id=prefer_diagram_id,
+    )
 
     try:
         diagrams = complete_diagrams(
@@ -237,6 +275,7 @@ def regenerate_diagrams_in_run(
             max_diagrams=max_d,
             client=client,
             palette=palette,
+            preferred_type=force_type,
         )
     except Exception as exc:
         raise DiagramEditError(f"LLM generate failed: {exc}") from exc

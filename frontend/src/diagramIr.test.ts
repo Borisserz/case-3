@@ -101,11 +101,20 @@ describe("diagramIr", () => {
     assert.match(out, /fill:#f3e6c8/i);
   });
 
-  it("rejects chains but flattens subgraphs for visual subset", () => {
+  it("expands A-->B-->C chains and flattens subgraphs for visual subset", () => {
     assert.equal(isSupportedFlowchartSubset(SAMPLE), true);
     assert.equal(
       isSupportedFlowchartSubset("flowchart TD\n  A --> B --> C\n"),
-      false,
+      true,
+    );
+    const chained = parseMermaidFlowchart(
+      "flowchart TD\n  A[Start]:::start --> B[Mid]:::process --> C[End]:::ok\n",
+      { id: "dia_01", title: "Chain" },
+    );
+    assert.equal(chained.nodes.length, 3);
+    assert.deepEqual(
+      chained.edges.map((e) => `${e.source}->${e.target}`),
+      ["A->B", "B->C"],
     );
     assert.equal(
       isSupportedFlowchartSubset(
@@ -113,6 +122,29 @@ describe("diagramIr", () => {
       ),
       true,
     );
+  });
+
+  it("parses remade invoice dialogue with stadium labels and chain", () => {
+    const src = `flowchart TD
+  A(["Старт: покупатель пишет менеджеру «нужен счёт#quot;"]):::start
+  B("Менеджер спрашивает склад: «Есть товар?#quot;"):::process
+  C("Склад отвечает: «Есть#quot;"):::process
+  D(Менеджер отправляет покупателю счёт):::ok
+  E(Конец):::start
+  A --> B --> C --> D --> E
+  classDef start fill:#DCE6F0,stroke:#4E79A7,color:#1a2e22
+  classDef process fill:#E4F2EF,stroke:#76B7B2,color:#1a2e22
+  classDef ok fill:#D8EBE4,stroke:#59A14F,color:#1a2e22
+`;
+    assert.equal(isSupportedFlowchartSubset(src), true);
+    const ir = parseMermaidFlowchart(src, {
+      id: "dia_01",
+      title: "Диалог оформления счёта",
+    });
+    assert.equal(ir.nodes.length, 5);
+    assert.equal(ir.edges.length, 4);
+    assert.match(ir.nodes[0].label, /нужен счёт»/);
+    assert.doesNotMatch(ir.nodes[0].label, /#quot;/);
   });
 
   it("diagramStructureEqual ignores order and colors", () => {

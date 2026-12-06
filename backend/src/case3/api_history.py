@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from case3 import run_store
@@ -22,7 +22,9 @@ router = APIRouter(tags=["history"])
 
 _HISTORY_FILE = "user_history.json"
 _INDEX_FILE = "history_index.json"
-UNPINNED_HISTORY_CAP = 24
+# Page size for sidebar infinite scroll (no hard total cap).
+HISTORY_PAGE_DEFAULT = 40
+HISTORY_PAGE_MAX = 100
 _WORKSPACE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{3,48}$")
 
 
@@ -226,20 +228,39 @@ def collapse_chat_heads(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return heads
 
 
-def _cap_history_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """All pinned rows, plus the newest unpinned rows up to the desk cap."""
-    pinned = [it for it in items if it.get("pinned")]
-    unpinned = [it for it in items if not it.get("pinned")]
-    unpinned.sort(key=lambda x: x["savedAt"], reverse=True)
-    kept = pinned + unpinned[:UNPINNED_HISTORY_CAP]
-    kept.sort(
+def _sorted_history_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Pinned first, then newest. Full list — paging happens separately."""
+    return sorted(
+        items,
         key=lambda x: (
-            1 if x["pinned"] else 0,
-            x["savedAt"],
+            1 if x.get("pinned") else 0,
+            int(x.get("savedAt") or 0),
         ),
         reverse=True,
     )
-    return kept
+
+
+def page_history_items(
+    items: list[dict[str, Any]],
+    *,
+    offset: int = 0,
+    limit: int = HISTORY_PAGE_DEFAULT,
+) -> tuple[list[dict[str, Any]], int, bool]:
+    """Return (page, total, has_more) over the sorted history list."""
+    ordered = _sorted_history_items(items)
+    total = len(ordered)
+    try:
+        start = max(0, int(offset))
+    except (TypeError, ValueError):
+        start = 0
+    try:
+        size = int(limit)
+    except (TypeError, ValueError):
+        size = HISTORY_PAGE_DEFAULT
+    size = max(1, min(size, HISTORY_PAGE_MAX))
+    page = ordered[start : start + size]
+    has_more = start + len(page) < total
+    return page, total, has_more
 
 
 def _parse_timestamp(raw: str | None, fallback: float) -> int:
@@ -281,9 +302,14 @@ class HistorySyncBody(BaseModel):
 
 @router.get("/api/history")
 def get_history(
+    offset: int = Query(0, ge=0),
+    limit: int = Query(HISTORY_PAGE_DEFAULT, ge=1, le=HISTORY_PAGE_MAX),
     x_workspace_id: str | None = Header(default=None, alias="X-Workspace-Id"),
 ) -> dict[str, Any]:
-    """Scan disk for runs and merge with user pins and folders."""
+    """Scan disk for runs and merge with user pins and folders.
+
+    Paged for the sidebar: pass ``offset`` / ``limit`` and follow ``has_more``.
+    """
     wid = sanitize_workspace_id(x_workspace_id)
     out_dir = run_store.ROOT / "runs" / "out"
     user_data = _load_user_history(wid)
@@ -315,9 +341,18 @@ def get_history(
             }
         )
 
+    page, total, has_more = page_history_items(
+        collapse_chat_heads(items),
+        offset=offset,
+        limit=limit,
+    )
     return {
-        "items": _cap_history_items(collapse_chat_heads(items)),
+        "items": page,
         "folders": folders,
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "has_more": has_more,
     }
 
 

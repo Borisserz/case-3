@@ -25,9 +25,9 @@ test("only a full chat offers a new-chat button", () => {
 
 test("a renamed section and a new slide open the right rail", () => {
   assert.equal(reviseSurface("rename_heading"), "report");
-  assert.equal(reviseSurface("retype_chart"), "report");
-  assert.equal(reviseSurface("restyle_chart"), "report");
-  assert.equal(reviseSurface("filter_chart"), "report");
+  assert.equal(reviseSurface("retype_chart"), "deck");
+  assert.equal(reviseSurface("restyle_chart"), "deck");
+  assert.equal(reviseSurface("filter_chart"), "deck");
   assert.equal(reviseSurface("add_slide"), "deck");
   assert.equal(reviseSurface("slide_text"), "deck");
   assert.equal(reviseSurface("slide_bullets"), "deck");
@@ -46,7 +46,7 @@ test("a deck edit refreshes the presentation rail", () => {
 
 test("a report edit refreshes the report rail and a question does not", () => {
   assert.equal(reviseSurface("rewrite"), "report");
-  assert.equal(reviseSurface("retype_charts"), "report");
+  assert.equal(reviseSurface("retype_charts"), "deck");
   assert.equal(reviseSurface("retitle", "report"), "report");
     assert.equal(reviseSurface("delete_section"), "report");
   assert.equal(reviseSurface("delete_chart"), "report");

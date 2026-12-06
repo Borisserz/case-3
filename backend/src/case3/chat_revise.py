@@ -218,6 +218,7 @@ def _payload(
     *,
     output_mode: str = "chat",
     surface: str = "",
+    surfaces: list[dict[str, str]] | None = None,
     artifact_run_id: str = "",
     isolate: bool = False,
     previews: list[dict[str, str]] | None = None,
@@ -233,6 +234,10 @@ def _payload(
         "surface": surface,
         "output_mode": output_mode or "chat",
     }
+    if surfaces:
+        payload["surfaces"] = surfaces
+        if not surface:
+            payload["surface"] = str(surfaces[-1].get("surface") or "")
     if isolate:
         payload["isolate"] = True
     if previews:
@@ -353,7 +358,7 @@ def _apply_packet_target(
         tweaked = replace(act, section=section)
     elif _MEDIA_LOCATOR.fullmatch(locator):
         tweaks = {}
-        if act.op in {"retype_chart", "recolor_hue", "recolor_series"}:
+        if act.op in {"retype_chart", "recolor_hue", "recolor_series", "recolor_category"}:
             tweaks["chart_at"] = max(int(getattr(edit_act, "chart_at", 0) or 0), 1)
         if act.op in {"caption", "edit_photo"} and not str(act.section or "").strip():
             tweaks["section"] = locator
@@ -618,6 +623,7 @@ def try_chat_revise(
         "recolor_charts",
         "recolor_hue",
         "recolor_series",
+        "recolor_category",
         "fade_chart",
         "filter_chart",
         "restyle_chart",
@@ -675,6 +681,7 @@ def try_chat_revise(
             "recolor_charts",
             "recolor_hue",
             "recolor_series",
+            "recolor_category",
             "fade_chart",
             "filter_chart",
             "restyle_chart",
@@ -732,6 +739,8 @@ def try_chat_revise(
             )
     elif act.op == "recolor_series" and act.series_hues:
         say = _recolor_series(work_dir, dict(act.series_hues), act.chart, text) or say
+    elif act.op == "recolor_category" and act.series_hues:
+        say = _recolor_category(work_dir, dict(act.series_hues), act.chart, text) or say
     elif act.op == "fade_chart":
         if (
             not (act.chart_at or act.slide or (act.title or "").startswith("все"))
@@ -843,19 +852,46 @@ def try_chat_revise(
     # One note, on the chat head. The screen walks every turn, so a second
     # copy on the older file shows the same line twice.
     noted_surface = history_surface if act.op in {"undo", "redo"} and history_surface else _surface(act)
+    refresh_surfaces: list[dict[str, str]] | None = None
     chart_previews: list[dict[str, str]] | None = None
-    if act.op in {
+    chart_ops = {
         "retype_charts",
         "retype_chart",
         "recolor_charts",
         "recolor_hue",
         "recolor_series",
+        "recolor_category",
         "fade_chart",
         "restyle_chart",
         "filter_chart",
-    } and _chart_edit_shown(say):
-        if not any(work_dir.glob("*.tex")) and not _flags(work_meta)[0]:
+    }
+    if act.op in chart_ops and _chart_edit_shown(say):
+        has_deck_flag, _has_report_flag, _ = _flags(work_meta, work_dir)
+        has_tex = any(work_dir.glob("*.tex"))
+        # Chart edits rebuild PDF twin and soft-refresh PPTX — refresh both rails.
+        if not has_tex and not has_deck_flag:
             noted_surface = "chat"
+            refresh_surfaces = None
+        elif has_tex and has_deck_flag:
+            refresh_surfaces = [
+                {
+                    "surface": "report",
+                    "artifact_run_id": work_id,
+                    "op": str(act.op),
+                },
+                {
+                    "surface": "deck",
+                    "artifact_run_id": work_id,
+                    "op": str(act.op),
+                },
+            ]
+            noted_surface = "deck"
+        elif has_deck_flag:
+            noted_surface = "deck"
+            refresh_surfaces = None
+        else:
+            noted_surface = "report"
+            refresh_surfaces = None
         chart_previews = _chart_previews(work_id, work_dir)
     photo_previews: list[dict[str, str]] | None = None
     if act.op == "edit_photo" and str(say or "").startswith("Меняю фото"):
@@ -877,6 +913,7 @@ def try_chat_revise(
         act.op,
         output_mode=str(head_meta.get("output_mode") or "chat"),
         surface=noted_surface,
+        surfaces=refresh_surfaces,
         artifact_run_id=work_id,
         isolate=isolate,
         previews=note_previews,
@@ -1213,8 +1250,16 @@ def _friendly_chart_edit_error(exc: Exception) -> str:
 
 
 def _pdf_note(out_dir: Path) -> str:
-    if any(out_dir.glob("*.tex")):
+    has_tex = any(out_dir.glob("*.tex"))
+    has_deck = (out_dir / "slides" / "deck.json").is_file() or any(
+        out_dir.glob("*_slides.pptx")
+    )
+    if has_tex and has_deck:
+        return " PDF, DOCX и PPTX пересобраны."
+    if has_tex:
         return " PDF и DOCX пересобраны."
+    if has_deck:
+        return " PPTX пересобран."
     return ""
 
 
@@ -3174,6 +3219,32 @@ def _recolor_series(
     bits = [f"«{name}» в {HUE_SAY.get(hue, hue)}" for name, hue in mapping.items()]
     note = " PDF и DOCX тоже." if formats else ""
     return "Перекрасил " + ", ".join(bits) + f". Числа те же.{note}"
+
+
+def _recolor_category(
+    out_dir: Path,
+    mapping: dict[str, str],
+    chart_type: str = "",
+    text: str = "",
+) -> str:
+    from case3.chart_edit import ChartEditError, paint_category_hues_charts_in_run
+    from case3.chart_style import HUE_SAY
+
+    all_of_them = bool(re.search(r"графики|все\s+график", text or "", re.IGNORECASE))
+    formats = {"pdf", "docx"} if any(out_dir.glob("*.tex")) else set()
+    try:
+        paint_category_hues_charts_in_run(
+            out_dir,
+            mapping,
+            chart_type=chart_type,
+            formats=formats,
+            all_charts=all_of_them,
+        )
+    except ChartEditError as exc:
+        return _friendly_chart_edit_error(exc)
+    bits = [f"«{name}» в {HUE_SAY.get(hue, hue)}" for name, hue in mapping.items()]
+    note = " PDF и DOCX тоже." if formats else ""
+    return "Перекрасил " + ", ".join(bits) + f". Остальные столбцы как были.{note}"
 
 
 def _recolor_charts(out_dir: Path, palette: str) -> str:

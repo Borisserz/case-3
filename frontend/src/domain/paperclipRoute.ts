@@ -17,8 +17,14 @@ export function paperclipAction(file: {
   ) {
     return "text";
   }
-  if (type === "image/png" || /\.png$/i.test(name)) return "dashboard-png";
-  if (type.startsWith("image/") || /\.(jpe?g)$/i.test(name)) return "photo";
+  // PNG/JPEG from the paperclip are photos. Dashboard screenshots come from
+  // «BI система» / DashboardPickModal (parseDashboard), not from a random .png.
+  if (
+    type.startsWith("image/") ||
+    /\.(png|jpe?g|webp|gif)$/i.test(name)
+  ) {
+    return "photo";
+  }
   if (isOfficeSourceFile(file as File)) return "office";
   return "ignore";
 }

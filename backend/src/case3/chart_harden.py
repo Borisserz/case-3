@@ -370,8 +370,10 @@ def _rewrite_js_type(html: str, preferred: str) -> str:
         src = _scatter_to_scalar_series(src)
 
     js = _JS_TYPE.get(preferred, preferred)
+    # Also rewrite catalog aliases the model left in HTML (grouped_bar, donut, …).
+    # Chart.js only registers bar/line/doughnut/… — leaving grouped_bar → render fail.
     out = re.sub(
-        r"""type\s*:\s*['"](?:bar|line|doughnut|pie|scatter|radar)['"]""",
+        r"""type\s*:\s*['"](?:bar|line|doughnut|pie|scatter|radar|grouped_bar|stacked_bar|horizontal_bar|donut|area)['"]""",
         f"type:'{js}'",
         src,
         count=1,

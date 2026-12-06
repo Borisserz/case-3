@@ -66,7 +66,7 @@ const CLASS_MARK = /:::[A-Za-z]\w*/;
 const CLASSDEF_RE =
   /^classDef\s+([A-Za-z]\w*)\s+.*fill:\s*(#[0-9a-fA-F]{3,8}).*stroke:\s*(#[0-9a-fA-F]{3,8})/i;
 /** Include ``<-->`` — LLM org charts often use bidirectional edges. */
-const ARROW_RE = /<-->|-->|---|-\.->/g;
+const ARROW_TOKEN = /<-->|-->|---|-\.->/g;
 const BR_TAG = /<br\s*\/?>/gi;
 
 function stripQuotes(s: string): string {
@@ -151,8 +151,6 @@ export function isSupportedFlowchartSubset(mermaid: string): boolean {
     // subgraph/end are flattened by parseMermaidFlowchart — OK for visual edit.
     if (/^(subgraph|end)\b/i.test(line)) continue;
     if (/^(click|linkStyle|style)\b/i.test(line)) return false;
-    const arrows = line.match(ARROW_RE);
-    if (arrows && arrows.length >= 2) return false;
   }
   try {
     parseMermaidFlowchart(mermaid, { id: "tmp", title: "tmp" });
@@ -164,6 +162,14 @@ export function isSupportedFlowchartSubset(mermaid: string): boolean {
 
 function cleanLabel(label: string): string {
   let s = stripQuotes(label || "");
+  // LLM / HTML escapes that survive into Mermaid stadium labels.
+  s = s
+    .replace(/#quot;/gi, '"')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/gi, "&");
+  // Closing «…#quot; → «…» when the model mangled the closing quote.
+  s = s.replace(/«([^»]*?)"/g, "«$1»");
   s = s
     .replace(BR_TAG, "\n")
     .replace(/\s+\n/g, "\n")
@@ -172,24 +178,39 @@ function cleanLabel(label: string): string {
   return stripQuotes(s);
 }
 
-function splitEdgeLine(line: string): {
+/** One hop, or A-->B-->C expanded into pairwise hops (LLM remakes love chains). */
+function splitEdgeChain(line: string): {
   left: string;
   midLabel?: string;
   right: string;
-} | null {
-  const labeled = line.match(
-    /^(.+?)\s*(<-->|-->|---|-\.->)\s*\|([^|]*)\|\s*(.+)$/,
-  );
-  if (labeled) {
-    return {
-      left: labeled[1].trim(),
-      midLabel: labeled[3].trim(),
-      right: labeled[4].trim(),
-    };
+}[] {
+  const src = line.trim();
+  const arrows = [...src.matchAll(ARROW_TOKEN)];
+  if (!arrows.length) return [];
+
+  const chunks: string[] = [];
+  let cursor = 0;
+  for (const arrow of arrows) {
+    chunks.push(src.slice(cursor, arrow.index).trim());
+    cursor = (arrow.index || 0) + arrow[0].length;
   }
-  const plain = line.match(/^(.+?)\s*(<-->|-->|---|-\.->)\s*(.+)$/);
-  if (!plain) return null;
-  return { left: plain[1].trim(), right: plain[3].trim() };
+  chunks.push(src.slice(cursor).trim());
+
+  const hops: { left: string; midLabel?: string; right: string }[] = [];
+  for (let i = 0; i < arrows.length; i++) {
+    const left = chunks[i];
+    let right = chunks[i + 1] || "";
+    let midLabel: string | undefined;
+    const labeled = right.match(/^\|([^|]*)\|\s*(.*)$/);
+    if (labeled) {
+      midLabel = labeled[1].trim();
+      right = labeled[2].trim();
+      chunks[i + 1] = right;
+    }
+    if (!left || !right) continue;
+    hops.push({ left, midLabel, right });
+  }
+  return hops;
 }
 
 function parseEndpoint(chunk: string): {
@@ -274,10 +295,6 @@ export function parseMermaidFlowchart(
     if (/^(subgraph|end)\b/i.test(line)) {
       continue;
     }
-    const arrows = line.match(ARROW_RE);
-    if (arrows && arrows.length >= 2) {
-      throw new Error("Цепочки A-->B-->C пока не поддерживаются — упростите схему");
-    }
 
     const hm = line.match(/^(?:flowchart|graph)\s+(TD|LR|TB|RL)\b/i);
     if (hm) {
@@ -303,19 +320,20 @@ export function parseMermaidFlowchart(
     }
 
     if (/(<-->|-->|---|-\.->)/.test(line)) {
-      const parts = splitEdgeLine(line);
-      if (!parts) continue;
-      const s = parseEndpoint(parts.left);
-      const t = parseEndpoint(parts.right);
-      if (!s || !t) continue;
-      ensure(s.id, s.label, s.kind, Boolean(s.label));
-      ensure(t.id, t.label, t.kind, Boolean(t.label));
-      edges.push({
-        id: `e${++edgeSeq}`,
-        source: s.id,
-        target: t.id,
-        label: parts.midLabel || undefined,
-      });
+      const hops = splitEdgeChain(line);
+      for (const parts of hops) {
+        const s = parseEndpoint(parts.left);
+        const t = parseEndpoint(parts.right);
+        if (!s || !t) continue;
+        ensure(s.id, s.label, s.kind, Boolean(s.label));
+        ensure(t.id, t.label, t.kind, Boolean(t.label));
+        edges.push({
+          id: `e${++edgeSeq}`,
+          source: s.id,
+          target: t.id,
+          label: parts.midLabel || undefined,
+        });
+      }
       continue;
     }
 

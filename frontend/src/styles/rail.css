@@ -575,8 +575,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0.65rem 0.75rem 0.65rem 0.95rem;
+  gap: 0.45rem;
+  padding: 0.55rem 0.65rem 0.55rem 0.75rem;
   border-bottom: 1px solid color-mix(in srgb, var(--primary) 12%, var(--rule));
   background: color-mix(in srgb, var(--secondary) 22%, var(--sheet));
   flex-shrink: 0;
@@ -585,9 +585,10 @@
 .artifact-rail-tabs {
   display: flex;
   align-items: center;
-  gap: 0.2rem;
+  gap: 0.05rem;
+  flex-shrink: 0;
   min-width: 0;
-  overflow-x: auto;
+  overflow: hidden;
 }
 
 .artifact-rail-tab {
@@ -595,9 +596,9 @@
   border: none;
   background: transparent;
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.72rem;
   font-weight: 600;
-  padding: 0.4rem 0.75rem;
+  padding: 0.28rem 0.48rem;
   border-radius: 999px;
   cursor: pointer;
   white-space: nowrap;
@@ -1185,6 +1186,33 @@
   font-family: var(--mono);
   font-size: 0.75rem;
   overflow-x: auto;
+}
+
+/* Same table chrome as chat MsgMarkdown — was missing without .msg-md. */
+.artifact-source-md .msg-table-wrap {
+  margin: 0.65rem 0;
+}
+
+.artifact-source-md .msg-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0;
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.artifact-source-md .msg-table th,
+.artifact-source-md .msg-table td {
+  text-align: left;
+  padding: 0.38rem 0.6rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+  vertical-align: top;
+}
+
+.artifact-source-md .msg-table th {
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
 }
 
 .src-hit {

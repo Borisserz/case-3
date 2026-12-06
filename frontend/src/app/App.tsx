@@ -119,10 +119,10 @@ export default function App() {
     }
     return 12;
   });
-  const [forbidCharts, setForbidCharts] = useState(false);
+  const forbidCharts = false;
   /** Photos on by default; health may raise budget / confirm Image API. */
   const [forbidImages, setForbidImages] = useState(false);
-  const [dryRun, setDryRun] = useState(false);
+  const dryRun = false;
   const [chat, setChat] = useState("");
   /** Liber-attached photos for document figure slots. */
   const [attachPhotos, setAttachPhotos] = useState<File[]>([]);
@@ -281,6 +281,9 @@ export default function App() {
     setSidebarCollapsed,
     history,
     folders,
+    historyHasMore,
+    historyLoadingMore,
+    loadMoreHistory,
     rememberRun,
     openHistoryItem,
     onTogglePin,
@@ -772,7 +775,8 @@ export default function App() {
     }
     const userId = uid();
     const botId = uid();
-    setMsgs((list) => [
+    // Same setter as send() — phrase rollback + send must chain on React state.
+    setMsgsRouted((list) => [
       ...list,
       { id: userId, role: "user", text },
       { id: botId, role: "bot", text: "", pending: true, waitLabel: "Отвечаю…" },
@@ -789,19 +793,19 @@ export default function App() {
       body = await res.json().catch(() => null);
       ok = res.ok;
     } catch {
-      setMsgs((list) => list.filter((msg) => msg.id !== userId && msg.id !== botId));
+      setMsgsRouted((list) => list.filter((msg) => msg.id !== userId && msg.id !== botId));
       void send(text);
       return;
     }
     const route = phraseRoute(ok, body);
     if (route === "send") {
-      setMsgs((list) => list.filter((msg) => msg.id !== userId && msg.id !== botId));
+      setMsgsRouted((list) => list.filter((msg) => msg.id !== userId && msg.id !== botId));
       void send(text);
       return;
     }
     const missed = phraseMiss(body);
     if (missed) {
-      setMsgs((list) =>
+      setMsgsRouted((list) =>
         list.map((msg) =>
           msg.id === botId && msg.role === "bot"
             ? { ...msg, pending: false, waitLabel: undefined, text: missed }
@@ -812,7 +816,7 @@ export default function App() {
     }
     const plan = phrasePlan(body);
     if (!plan) {
-      setMsgs((list) => list.filter((msg) => msg.id !== userId && msg.id !== botId));
+      setMsgsRouted((list) => list.filter((msg) => msg.id !== userId && msg.id !== botId));
       void send(text);
       return;
     }
@@ -824,7 +828,7 @@ export default function App() {
       analyzed: 0,
     };
     cardsRef.current.set(botId, card);
-    setMsgs((list) =>
+    setMsgsRouted((list) =>
       list.map((msg) =>
         msg.id === botId && msg.role === "bot"
           ? {
@@ -837,7 +841,7 @@ export default function App() {
           : msg,
       ),
     );
-  }, [chat, dashboardOpen, file, msgs, send, setChat, setMsgs, sourceDraft?.text]);
+  }, [chat, dashboardOpen, file, msgs, send, setChat, setMsgsRouted, sourceDraft?.text]);
 
   const { capturePastedSource, ingestFiles, onDrop } = useSourceIngest({
     setFile,
@@ -1046,6 +1050,11 @@ export default function App() {
           onSettings={() => setSettingsOpen(true)}
           busy={busy}
           generatingRunId={generatingHeadId}
+          hasMoreHistory={historyHasMore}
+          historyLoadingMore={historyLoadingMore}
+          onLoadMoreHistory={() => {
+            void loadMoreHistory();
+          }}
         />
 
         <div className="shell-column">
@@ -1645,10 +1654,6 @@ export default function App() {
             /* ignore */
           }
         }}
-        forbidCharts={forbidCharts}
-        onForbidCharts={setForbidCharts}
-        forbidImages={forbidImages}
-        onForbidImages={setForbidImages}
         palettes={palettes}
         chartPalette={chartPalette}
         onChartPalette={(p) => {
@@ -1659,8 +1664,6 @@ export default function App() {
             /* ignore */
           }
         }}
-        dryRun={dryRun}
-        onDryRun={setDryRun}
         health={health}
         paradeHint={
           health?.vision_ok && health?.docker_ok

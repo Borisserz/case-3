@@ -499,6 +499,175 @@ _SERIES_STEMS = (
 )
 
 
+def _fold_cat(value: str) -> str:
+    return (value or "").casefold().replace("ё", "е").strip()
+
+
+def _category_name_hits(label: str, query: str) -> bool:
+    lab = _fold_cat(label)
+    q = _fold_cat(query)
+    if len(q) < 3 or not lab:
+        return False
+    if q in lab or lab in q:
+        return True
+    shared = 0
+    for left, right in zip(lab, q):
+        if not left.isalpha() or left != right:
+            break
+        shared += 1
+    return shared >= 4
+
+
+_CATEGORY_STOP = re.compile(
+    r"^(?:для|сделай|сделать|создай|создать|измени|изменить|покрась|перекрась|"
+    r"покрасить|перекрасить|поменяй|поменять|цвет|цвета|цветом|"
+    r"график\w*|столбц\w*|столб\w*|серия|серию|диаграмм\w*|легенд\w*|"
+    r"кругов\w*|линейн\w*|пончик\w*|"
+    r"на|в|из|и|а|как|или|тоже|ещё|еще|пожалуйста|этот|эта|это|эту)$",
+    re.IGNORECASE,
+)
+
+
+def _category_label_from_clause(clause: str) -> str:
+    """Strip verbs/colors from one «март розовым» / «красным Витебскую область» clause."""
+    cleaned = clause or ""
+    for _key, pattern in _HUE_WORDS:
+        cleaned = re.sub(pattern + r"\w*", " ", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        r"\b(?:ом|ым|ый|ая|ое|им|ую|ой|ею|ую)\b",
+        " ",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(
+        r"\b(?:на|из|в)\s+график\w*\b|\bграфик\w*\b|\bцвет\w*\b",
+        " ",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    for place in re.finditer(
+        r"((?:г\.\s*)?[A-Za-zА-Яа-яЁё-]{3,}(?:\s+област\w*)?)",
+        cleaned,
+        flags=re.IGNORECASE,
+    ):
+        name = place.group(1).strip(" .,«»\"'")
+        head = name.split()[0] if name else ""
+        if (
+            name
+            and not _CATEGORY_STOP.match(name)
+            and not _CATEGORY_STOP.match(head)
+            and not any(head.casefold().startswith(s) for s in _SERIES_STEMS)
+        ):
+            return name
+    words = [
+        w
+        for w in re.findall(r"[A-Za-zА-Яа-яЁё.]{3,}", cleaned)
+        if not _CATEGORY_STOP.match(w)
+        and not any(w.casefold().startswith(s) for s in _SERIES_STEMS)
+    ]
+    if not words:
+        return ""
+    name = re.sub(r"\s+", " ", " ".join(words)).strip(" .,«»\"'")
+    return name if len(name) >= 3 else ""
+
+
+def parse_category_hues(text: str | None) -> dict[str, str]:
+    """Map category/bar label → hue. Empty for whole-chart or series-only lines.
+
+    «сделай красным цветом Витебскую область на графике» → {витебскую область: red}.
+    «сделай март розовым а апрель красным» → {март: pink, апрель: red}.
+    """
+    raw = (text or "").replace("ё", "е").replace("Ё", "Е").strip()
+    if not raw:
+        return {}
+    # Series names win — «факт красный» is not a category.
+    if parse_series_hues(raw):
+        return {}
+    out: dict[str, str] = {}
+    # Split paired color clauses: «март розовым а апрель красным».
+    parts = re.split(r"[,;]+|(?:\s+а\s+)|(?:\s+и\s+)", raw)
+    for part in parts:
+        part = part.strip()
+        if not part:
+            continue
+        hue = ""
+        for key, pattern in _HUE_WORDS:
+            if re.search(pattern, part, flags=re.IGNORECASE):
+                hue = key
+                break
+        if not hue:
+            continue
+        name = _category_label_from_clause(part)
+        if name:
+            out[name] = hue
+    if out:
+        return out
+    # Single-clause fallback (whole line, first hue).
+    hue = hue_from_text(raw)
+    if not hue:
+        return {}
+    name = _category_label_from_clause(raw)
+    return {name: hue} if name else {}
+
+
+def paint_category_hues_on_html(html: str, mapping: dict[str, str] | None) -> str:
+    """Paint matching category bars; leave other categories' colors."""
+    if not mapping or not (html or "").strip():
+        return html
+    labels_m = re.search(r"\blabels\s*:\s*\[(.*?)\]", html, flags=re.I | re.S)
+    if not labels_m:
+        return html
+    labels = re.findall(r"""['"]([^'"]+)['"]""", labels_m.group(1))
+    if not labels:
+        return html
+    index_ink: dict[int, str] = {}
+    for i, lab in enumerate(labels):
+        for name, hue in mapping.items():
+            if hue not in _HUE_RAMPS:
+                continue
+            if _category_name_hits(lab, name):
+                index_ink[i] = _HUE_RAMPS[hue][0]
+                break
+    if not index_ink:
+        return html
+    n = len(labels)
+
+    def _expand_or_patch(match: re.Match[str]) -> str:
+        key = match.group(1)
+        body = match.group(2).strip()
+        colors: list[str] = []
+        if body.startswith("["):
+            inner = body[1:-1]
+            for m2 in re.finditer(
+                r"""'([^']*)'|"([^"]*)"|(rgba?\([^)]*\))|(#[0-9A-Fa-f]{3,8})""",
+                inner,
+            ):
+                colors.append(m2.group(1) or m2.group(2) or m2.group(3) or m2.group(4))
+            if not colors:
+                return match.group(0)
+            base = colors[-1]
+            while len(colors) < n:
+                colors.append(base)
+            colors = colors[:n]
+        else:
+            scalar = body.strip("'\"")
+            colors = [scalar] * n
+        for idx, ink in index_ink.items():
+            if 0 <= idx < len(colors):
+                colors[idx] = ink
+        joined = ",".join(f"'{c}'" for c in colors)
+        return f"{key}:[{joined}]"
+
+    out = re.sub(
+        r"\b(backgroundColor|borderColor)\s*:\s*(\[[^\]]*\]|'[^']*'|\"[^\"]*\")",
+        _expand_or_patch,
+        html,
+        count=2,
+        flags=re.I,
+    )
+    return out
+
+
 def parse_series_hues(text: str | None) -> dict[str, str]:
     """Map series name → hue key. Empty when the line is a whole-chart color only."""
     raw = (text or "").replace("ё", "е").replace("Ё", "Е").strip()

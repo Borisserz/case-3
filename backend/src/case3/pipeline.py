@@ -1123,7 +1123,11 @@ _CONCRETE_VISUAL_SPEC = re.compile(
     re.IGNORECASE,
 )
 _CLARIFY_ANSWER_CUE = re.compile(
-    r"(?:\?\s*$|уточн|как\s+именно|что\s+именно|какие\s+именно|напишите,?\s*(?:что|как)|подскажите,?\s*(?:что|как))",
+    r"(?:\?"
+    r"|уточн|как\s+именно|что\s+именно|какие\s+именно|"
+    r"напишите,?\s*(?:что|как)|подскажите,?\s*(?:что|как)|"
+    r"какой\s+график|какую\s+диаграмм|какие\s+график|"
+    r"или\s+оба|предпочтительн\w*\s+цвет)",
     re.IGNORECASE,
 )
 
@@ -1134,7 +1138,9 @@ _CREATE_VISUAL_CUE = re.compile(
 )
 _CHART_OPTION_CLARIFY = re.compile(
     r"(?:какие\s+именно|какой\s+вариант|несколько\s+вариантов|"
-    r"нужно\s+уточнить|мне\s+нужно\s+уточнить|какой\s+вариант\s+вам)",
+    r"нужно\s+уточнить|мне\s+нужно\s+уточнить|какой\s+вариант\s+вам|"
+    r"какой\s+график|какую\s+диаграмм|какие\s+график|"
+    r"\(или\s+оба\)|или\s+оба|предпочтительн\w*\s+цвет)",
     re.IGNORECASE,
 )
 
@@ -1557,16 +1563,42 @@ def run_pipeline(
                     answer = answer.rstrip() + "\n\n" + note
             if (explicit_chart or auto_chart) and eff_charts_budget > 0:
                 bump("charts", "рисую график…")
+                from case3.turn_route import affirms_both_charts
+
+                plural_or_both = bool(
+                    affirms_both_charts(turn_text)
+                    or (
+                        re.search(r"график\w+", turn_text or "", re.IGNORECASE)
+                        and re.search(
+                            r"график[иаов]|оба|две|двух|несколько",
+                            turn_text or "",
+                            re.IGNORECASE,
+                        )
+                    )
+                )
+                chart_cap = eff_charts_budget if explicit_chart else 1
+                if affirms_both_charts(turn_text):
+                    chart_cap = max(chart_cap, 2)
+                chart_aim = min(2, chart_cap) if plural_or_both and chart_cap >= 2 else None
+                # Prefer numbers the chat answer already tabulated (PDF OCR often misses them).
+                chart_source = enriched_source or grounded_source
+                if answer and "|" in answer and re.search(r"\d", answer):
+                    chart_source = (
+                        (chart_source or "").rstrip()
+                        + "\n\n## Числа из ответа чата\n\n"
+                        + answer.strip()[:4000]
+                    )
                 charts_list, media_status = generate_chat_charts(
-                    enriched_source or grounded_source,
+                    chart_source,
                     intent or user_text,
-                    max_charts=eff_charts_budget if explicit_chart else 1,
+                    max_charts=chart_cap,
                     palette_id=str(meta.get("chart_palette") or "atelier"),
                     figs_dir=out / "figures",
                     charts_dir=work / "charts",
                     extra_context=answer,
                     previous_chart=prev_chart,
                     context_block=context_block,
+                    aim_count=chart_aim,
                 )
                 chart_drawn = any(
                     str(key).startswith("cht_")
@@ -1574,8 +1606,29 @@ def run_pipeline(
                     and slot.get("ok")
                     for key, slot in media_status.items()
                 )
-                if explicit_chart and not chart_drawn and "не собрал" not in answer.casefold():
-                    answer = answer.rstrip() + "\n\nГрафик не собрался."
+                if explicit_chart and not chart_drawn:
+                    # Drop false «я построил/построю…» so chat does not claim a PNG that never rendered.
+                    cleaned = answer or ""
+                    for pattern in (
+                        r"(?im)^.*\b(?:я\s+)?(?:построил|построю|собрал|соберу|сформировал|сформирую)\b.*$",
+                        r"(?im)^.*что (?:показывает|будет на) график.*$",
+                        r"(?im)^график (?:отображает|покажет).*$",
+                        r"(?im)^графики сформированы в png.*$",
+                        r"(?im)^\*\*что будет на графике:\*\*.*$",
+                    ):
+                        cleaned = re.sub(pattern, "", cleaned)
+                    answer = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+                    if "не собрал" not in answer.casefold():
+                        answer = (
+                            answer.rstrip()
+                            + "\n\nГрафик не собрался — в чате нет PNG. "
+                            "Уточни пример или числа из Source."
+                        )
+            elif (
+                route_chart
+                and _is_clarifying_visual_request(turn_text, answer, kind="chart")
+            ):
+                meta["last_edit"] = {"op": "ask_chart_choice", "surface": "chat"}
             if wants_diag:
                 bump("charts", "рисую схему…")
                 route_dtype = None
@@ -1596,6 +1649,11 @@ def run_pipeline(
                     meta["diagrams_planned"] = [d.get("id") for d in diagrams if d.get("id")]
                     meta["diagrams_ok"] = sum(
                         1 for v in diagram_status.values() if isinstance(v, dict) and v.get("ok")
+                    )
+                elif "не собрал" not in answer.casefold():
+                    answer = (
+                        answer.rstrip()
+                        + "\n\nСхема не собралась — уточните шаги или пришлите Source."
                     )
         meta["output_mode"] = "chat"
         meta["chat_summary"] = answer

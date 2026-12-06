@@ -240,6 +240,20 @@ describe("reportHistory folders + pin", () => {
     if (!netFail.ok) assert.match(netFail.error, /offline/);
   });
 
+  it("keeps more than the old 24-chat desk cap", () => {
+    for (let i = 1; i <= 60; i += 1) {
+      pushHistory({
+        id: `r${i}`,
+        title: `Chat ${i}`,
+        runId: `r${i}`,
+        savedAt: i,
+      });
+    }
+    const list = loadHistory();
+    assert.equal(list.length, 60);
+    assert.equal(list[0].runId, "r60");
+  });
+
   it("keeps a chat answer in history without a file", () => {
     assert.equal(
       shouldKeepInHistory({

@@ -787,6 +787,30 @@ def paint_hue_charts_in_run(
     return result
 
 
+def _chart_ids_matching_series(
+    charts: list[dict[str, Any]], mapping: dict[str, str]
+) -> list[str]:
+    """Ids whose Chart.js labels intersect the series→hue map (e.g. «Факт, тыс»)."""
+    from case3.chart_style import _DATASET_OBJ, _hue_for_label
+
+    want = {str(k).casefold(): v for k, v in (mapping or {}).items() if v}
+    if not want:
+        return []
+    matched: list[str] = []
+    for chart in charts:
+        if not isinstance(chart, dict):
+            continue
+        cid = str(chart.get("id") or "").strip()
+        html = str(chart.get("html") or "")
+        if not cid or not html:
+            continue
+        for m in _DATASET_OBJ.finditer(html):
+            if _hue_for_label(m.group(1), want):
+                matched.append(cid)
+                break
+    return matched
+
+
 def paint_series_hues_charts_in_run(
     out_dir: Path,
     mapping: dict[str, str],
@@ -796,11 +820,34 @@ def paint_series_hues_charts_in_run(
     all_charts: bool = False,
     chart_ids: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Recolor datasets by series name → hue. Unmatched series stay. No model call."""
+    """Recolor datasets by series name → hue. Unmatched series stay. No model call.
+
+    Default target is every chart that actually has a matching series label
+    (not only the last chart — chat often ships факт/план + deviation twin).
+    """
     from case3.chart_style import paint_series_hues_on_html
 
     if not mapping:
         raise ChartEditError("укажите цвет для серии, например «факт красный, план зелёный»")
+    out_dir = out_dir.resolve()
+    fj_path = out_dir / "figures.json"
+    if not fj_path.is_file():
+        raise ChartEditError("figures.json not found")
+    try:
+        fj = json.loads(fj_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ChartEditError(f"could not read figures.json: {exc}") from exc
+    charts = [c for c in (fj.get("charts") or []) if isinstance(c, dict)]
+    if chart_ids is None and not all_charts:
+        matched = _chart_ids_matching_series(charts, mapping)
+        if matched:
+            chart_ids = matched
+        else:
+            names = ", ".join(f"«{k}»" for k in mapping)
+            raise ChartEditError(
+                f"на графиках нет серии {names}. Назови подпись как в легенде, "
+                "например «факт красный, план зелёный»."
+            )
     target = ",".join(f"{k}={v}" for k, v in mapping.items())
     result = _paint_charts_in_run(
         out_dir,
@@ -813,6 +860,74 @@ def paint_series_hues_charts_in_run(
         chart_ids=chart_ids,
     )
     result["series_hues"] = dict(mapping)
+    return result
+
+
+def _chart_ids_matching_categories(
+    charts: list[dict[str, Any]], mapping: dict[str, str]
+) -> list[str]:
+    from case3.chart_style import paint_category_hues_on_html
+
+    matched: list[str] = []
+    for chart in charts:
+        if not isinstance(chart, dict):
+            continue
+        cid = str(chart.get("id") or "").strip()
+        html = str(chart.get("html") or "")
+        if not cid or not html:
+            continue
+        painted = paint_category_hues_on_html(html, mapping)
+        if painted != html:
+            matched.append(cid)
+    return matched
+
+
+def paint_category_hues_charts_in_run(
+    out_dir: Path,
+    mapping: dict[str, str],
+    *,
+    chart_type: str = "",
+    formats: set[str] | None = None,
+    all_charts: bool = False,
+    chart_ids: list[str] | None = None,
+) -> dict[str, Any]:
+    """Recolor named category bars (e.g. Витебская). Other bars keep their colors."""
+    from case3.chart_style import paint_category_hues_on_html
+
+    if not mapping:
+        raise ChartEditError(
+            "укажите область и цвет, например «Витебскую область красным»"
+        )
+    out_dir = out_dir.resolve()
+    fj_path = out_dir / "figures.json"
+    if not fj_path.is_file():
+        raise ChartEditError("figures.json not found")
+    try:
+        fj = json.loads(fj_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ChartEditError(f"could not read figures.json: {exc}") from exc
+    charts = [c for c in (fj.get("charts") or []) if isinstance(c, dict)]
+    if chart_ids is None and not all_charts:
+        matched = _chart_ids_matching_categories(charts, mapping)
+        if matched:
+            chart_ids = matched
+        else:
+            names = ", ".join(f"«{k}»" for k in mapping)
+            raise ChartEditError(
+                f"на графиках нет подписи {names}. Назови область как на оси."
+            )
+    target = ",".join(f"{k}={v}" for k, v in mapping.items())
+    result = _paint_charts_in_run(
+        out_dir,
+        paint_html=lambda html: paint_category_hues_on_html(html, mapping),
+        target=target[:80],
+        chart_type=chart_type,
+        formats=formats,
+        extra_fields={"category_hues": dict(mapping)},
+        all_charts=all_charts,
+        chart_ids=chart_ids,
+    )
+    result["category_hues"] = dict(mapping)
     return result
 
 

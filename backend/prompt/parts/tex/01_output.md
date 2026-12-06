@@ -19,7 +19,7 @@ JSON schema (key order mandatory). Chart `html` is a **full** Chart.js fragment 
       "type": "bar",
       "caption": "Клиенты по годам, 2024–2025",
       "width": "0.85\\textwidth",
-      "html": "<canvas id=\"c1\" width=\"1100\" height=\"560\"></canvas><script>/* full Chart.js: type matches charts[].type; Source numbers; palette; animation:false */ window.__CASE3_CHART_READY=true;</script>"
+      "html": "<canvas id=\"c1\" width=\"1100\" height=\"560\"></canvas><script>new Chart(document.getElementById('c1'),{type:'bar',data:{labels:['2024','2025'],datasets:[{label:'Клиенты',data:[12,19],backgroundColor:'#4E79A7'}]},options:{animation:false,plugins:{legend:{display:true}}}});requestAnimationFrame(function(){requestAnimationFrame(function(){window.__CASE3_CHART_READY=true;});});</script>"
     }
   ],
   "diagrams": [

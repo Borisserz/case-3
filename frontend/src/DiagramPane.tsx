@@ -169,12 +169,23 @@ export function DiagramPane({
     setBusy(true);
     setErr(null);
     try {
+      const body: {
+        preferred_type?: string;
+        diagram_id?: string;
+      } = {};
+      const openType = (diagram?.type || "").trim();
+      if (openType) body.preferred_type = openType;
+      if (diagram?.id) body.diagram_id = diagram.id;
+      else if (siblings?.[0]?.type) {
+        body.preferred_type = siblings[0].type;
+        if (siblings[0].id) body.diagram_id = siblings[0].id;
+      }
       const res = await fetch(
         `/api/runs/${encodeURIComponent(runId)}/diagrams/regenerate`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({}),
+          body: JSON.stringify(body),
         },
       );
       const data = await readApiJson(res);
@@ -192,7 +203,7 @@ export function DiagramPane({
     } finally {
       setBusy(false);
     }
-  }, [onDiagramsUpdated, runId]);
+  }, [diagram, onDiagramsUpdated, runId, siblings]);
 
   const saveDiagram = useCallback(
     async (mermaid: string, title: string) => {

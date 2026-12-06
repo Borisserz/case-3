@@ -4,8 +4,10 @@ import type { Msg } from "./liberTypes";
 import {
   browsingComposerHint,
   isBrowsingAway,
+  reduceMsgUpdates,
   routeMsgUpdate,
   shouldRestoreLive,
+  shouldSyncViewingToGenerating,
   type LiveChatSnapshot,
 } from "./liveChatSession";
 
@@ -19,6 +21,33 @@ describe("liveChatSession", () => {
     assert.equal(isBrowsingAway("a", null), false);
     assert.equal(isBrowsingAway("a", "a"), false);
     assert.equal(isBrowsingAway("a", "b"), true);
+  });
+
+  it("follows a new run id on the live desk, not when parked elsewhere", () => {
+    assert.equal(
+      shouldSyncViewingToGenerating({
+        newHeadId: "run_b",
+        viewingHeadId: "run_a",
+        parked: false,
+      }),
+      true,
+    );
+    assert.equal(
+      shouldSyncViewingToGenerating({
+        newHeadId: "run_b",
+        viewingHeadId: "run_a",
+        parked: true,
+      }),
+      false,
+    );
+    assert.equal(
+      shouldSyncViewingToGenerating({
+        newHeadId: "run_b",
+        viewingHeadId: "",
+        parked: true,
+      }),
+      true,
+    );
   });
 
   it("routes live msg updates into the parked session while away", () => {
@@ -48,6 +77,34 @@ describe("liveChatSession", () => {
     );
     assert.equal(next.visible[0]?.text, "live");
     assert.equal(next.parked, null);
+  });
+
+  it("chains phrase-rollback then send without a second user bubble", () => {
+    const optimistic: Msg[] = [
+      { id: "u1", role: "user", text: "Нарисуй схему процесса" },
+      bot("b1", "", true),
+    ];
+    // React functional setState chains against the previous result.
+    // A stale snapshot (msgsRef) would append on top of the optimistic pair.
+    const next = reduceMsgUpdates(optimistic, [
+      (list) => list.filter((msg) => msg.id !== "u1" && msg.id !== "b1"),
+      (list) => [
+        ...list,
+        { id: "u2", role: "user", text: "Нарисуй схему процесса" },
+        bot("b2", "", true),
+      ],
+    ]);
+    assert.equal(next.filter((msg) => msg.role === "user").length, 1);
+    assert.equal(next[0]?.id, "u2");
+
+    const staleAppend = reduceMsgUpdates(optimistic, [
+      (list) => [
+        ...list,
+        { id: "u2", role: "user", text: "Нарисуй схему процесса" },
+        bot("b2", "", true),
+      ],
+    ]);
+    assert.equal(staleAppend.filter((msg) => msg.role === "user").length, 2);
   });
 
   it("restores only the parked generating head", () => {
