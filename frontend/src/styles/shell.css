@@ -1849,13 +1849,29 @@ button:disabled {
 
 .liber-sidebar.is-collapsed .liber-sidebar-release {
   position: relative;
+  box-sizing: border-box;
+  align-items: center;
   justify-content: center;
+  text-align: center;
   width: var(--side-ico);
   height: var(--side-ico);
+  min-width: var(--side-ico);
+  min-height: var(--side-ico);
   margin-inline: auto;
   padding: 0;
   border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  border-radius: 10px;
   background: color-mix(in srgb, #fff 55%, transparent);
+}
+
+.liber-sidebar.is-collapsed .liber-sidebar-release-ver {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  letter-spacing: 0;
+  line-height: 1;
 }
 
 .liber-sidebar.is-collapsed .liber-sidebar-release-dot {
