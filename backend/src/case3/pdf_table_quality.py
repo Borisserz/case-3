@@ -28,8 +28,10 @@ def _is_shred_token(text: str) -> bool:
     if _SHORT_ALPHA.fullmatch(text) or _SPLIT_FRAG.search(text):
         return True
     # Mid-word column crumbs: "сание", "пред", "приятия" without spaces.
+    # Title-case labels («Минск», «Брестская») are whole words — skip them.
     if (
         3 <= len(text) <= 12
+        and text[:1].islower()
         and _WORDISH.search(text)
         and " " not in text
         and not _NUM_TOKEN.fullmatch(text)

@@ -1077,6 +1077,21 @@ def _extract_pdf(path: Path) -> tuple[str, int, int, list[str]]:
     # when every grid was a false positive (exam/prose PDFs).
     prose = _pdf_via_pdfium(path).strip()
     if prose:
+        reshaped = reshape_column_major_text(prose)
+        if reshaped:
+            block, note = table_block(reshaped)
+            if block.strip() and not looks_like_shredded_table_markdown(block):
+                if note:
+                    notes.append(note)
+                notes.append(
+                    "PDF отдал колонки подряд — собрали таблицу из текстового слоя."
+                )
+                return (
+                    block if block.endswith("\n") else block + "\n",
+                    1,
+                    _numeric_cells(reshaped),
+                    notes,
+                )
         if not any("некорректно" in note for note in notes):
             notes.append("Таблица не разбилась на ячейки, оставлен текст страницы.")
         return prose + "\n", 0, _numeric_in_text(prose), notes
@@ -1087,9 +1102,91 @@ def _extract_pdf(path: Path) -> tuple[str, int, int, list[str]]:
             "Из PDF не удалось извлечь текст.",
             code="empty_pdf",
         )
+    reshaped = reshape_column_major_text(text)
+    if reshaped:
+        block, note = table_block(reshaped)
+        if block.strip() and not looks_like_shredded_table_markdown(block):
+            if note:
+                notes.append(note)
+            notes.append(
+                "PDF отдал колонки подряд — собрали таблицу из текстового слоя."
+            )
+            return (
+                block if block.endswith("\n") else block + "\n",
+                1,
+                _numeric_cells(reshaped),
+                notes,
+            )
     if not any("не разбилась" in note or "некорректно" in note for note in notes):
         notes.append("Таблица не разбилась на ячейки, оставлен текст страницы.")
     return text + "\n", 0, _numeric_in_text(text), notes
+
+
+def reshape_column_major_text(text: str) -> list[list[str]] | None:
+    """Rebuild a grid when the text layer dumped one column after another.
+
+    Stimulsoft PDFs without usable rules often yield::
+
+        Регион
+        Минск
+        …
+        Всего (млн. руб.)
+        0,0
+        …
+
+    Same row count per column → a real markdown table instead of a vertical dump.
+    """
+    raw = [line.strip() for line in (text or "").replace("\r", "").splitlines() if line.strip()]
+    # Drop page markers left by multi-page pdfium dumps.
+    raw = [line for line in raw if not re.fullmatch(r"##\s+Страница\s+\d+", line)]
+    if len(raw) < 6:
+        return None
+
+    def is_num(cell: str) -> bool:
+        return bool(_COMPLETE_NUM.fullmatch(cell))
+
+    # First column: header + row labels until the first numeric-heavy column header.
+    # A metric header is a non-numeric line followed by mostly numbers.
+    # Allow a short title preamble before the first column header.
+    best: list[list[str]] | None = None
+    for start in range(0, min(6, len(raw) - 5)):
+        lines = raw[start:]
+        for label_count in range(2, min(80, len(lines) // 2)):
+            if 1 + label_count >= len(lines):
+                break
+            header0 = lines[0]
+            labels = lines[1 : 1 + label_count]
+            if is_num(header0) or any(is_num(label) for label in labels):
+                continue
+            cursor = 1 + label_count
+            columns: list[list[str]] = [[header0, *labels]]
+            ok = True
+            while cursor < len(lines):
+                remaining = len(lines) - cursor
+                if remaining < 1 + label_count:
+                    ok = False
+                    break
+                header = lines[cursor]
+                values = lines[cursor + 1 : cursor + 1 + label_count]
+                cursor += 1 + label_count
+                if is_num(header):
+                    ok = False
+                    break
+                numeric = sum(1 for value in values if is_num(value))
+                if numeric < max(2, (label_count + 1) // 2):
+                    ok = False
+                    break
+                columns.append([header, *values])
+            if not ok or cursor != len(lines) or len(columns) < 2:
+                continue
+            # Prefer the split that yields the most columns (more signal).
+            if best is None or len(columns) > len(best):
+                best = columns
+    if best is None:
+        return None
+    width = len(best)
+    height = len(best[0])
+    return [[best[c][r] for c in range(width)] for r in range(height)]
 
 
 def _pdf_via_pdfium(path: Path) -> str:
