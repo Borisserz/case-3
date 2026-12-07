@@ -38,6 +38,8 @@ export type BuildRunFormDataArgs = {
   carriedRunId?: string | null;
   /** Force chat when the dashboard shots are analyzed. */
   outputMode?: "chat" | "auto";
+  /** Send the question to mcppg before the usual pipeline. */
+  useDatabase?: boolean;
 };
 
 export function buildRunFormData(args: BuildRunFormDataArgs): FormData {
@@ -60,6 +62,7 @@ export function buildRunFormData(args: BuildRunFormDataArgs): FormData {
     priorRunId,
     carriedRunId,
     outputMode,
+    useDatabase,
   } = args;
 
   const fd = new FormData();
@@ -131,6 +134,7 @@ export function buildRunFormData(args: BuildRunFormDataArgs): FormData {
   fd.append("deck_style_json", JSON.stringify(deckPayload.style_settings || {}));
   const slidesWish = Math.max(6, Math.min(24, Math.round(targetSlides || 12)));
   fd.append("target_slides", String(slidesWish));
+  fd.append("use_database", useDatabase ? "true" : "false");
   fd.append("formats", "both");
   fd.append("dry_run", String(dryRun));
   const prior = (priorRunId || "").trim();

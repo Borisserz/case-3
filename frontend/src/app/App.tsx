@@ -141,6 +141,32 @@ export default function App() {
     message: string;
   } | null>(null);
   const { toast, toastTone, setToast, showToast } = useLiberToast();
+  const [databaseOn, setDatabaseOn] = useState(false);
+  const [databaseBusy, setDatabaseBusy] = useState(false);
+  const onDatabaseToggle = useCallback(async () => {
+    if (databaseOn) {
+      setDatabaseOn(false);
+      return;
+    }
+    if (databaseBusy) return;
+    setDatabaseBusy(true);
+    try {
+      const res = await fetch("/api/database/health");
+      const body = (await res.json().catch(() => ({}))) as { ok?: boolean };
+      if (res.ok && body.ok) {
+        setDatabaseOn(true);
+        showToast("Подключено к базе", 2200);
+      } else {
+        setDatabaseOn(false);
+        showToast("База недоступна", 3200, "warn");
+      }
+    } catch {
+      setDatabaseOn(false);
+      showToast("База недоступна", 3200, "warn");
+    } finally {
+      setDatabaseBusy(false);
+    }
+  }, [databaseBusy, databaseOn, showToast]);
   /** B21 / session stack: undo after Liber edit */
   const [undoOffer, setUndoOffer] = useState<{
     msgId: string;
@@ -492,6 +518,7 @@ export default function App() {
       workMode,
       deckStyle,
       chartPalette,
+      databaseOn,
       chatRef,
       setChat,
       setChatTitle: setChatTitleRouted,
@@ -886,10 +913,6 @@ export default function App() {
     };
   }, [drag]);
 
-  const healthReady = Boolean(
-    health?.vision_ok && health?.docker_ok && health?.playwright_ok,
-  );
-
   const plaques =
     sourceDraft && !plaqueDismissed ? composerPlaques(sourceDraft) : [];
   const openCardMsg = msgs.find(
@@ -1015,9 +1038,6 @@ export default function App() {
         <Sidebar
           collapsed={sidebarCollapsed}
           onToggle={() => setSidebarCollapsed((c) => !c)}
-          healthReady={healthReady}
-          healthLabel={healthReady ? "готово" : health ? "сервисы" : "…"}
-          healthHint={paradeHint}
           imageChipLabel={imageChip.label}
           imageChipOk={imageChip.ok}
           imageChipHint={imageChip.hint}
@@ -1207,6 +1227,9 @@ export default function App() {
                   onChatChange={setChat}
                   onPasteCapture={capturePastedSource}
                   onSend={() => void sendFromComposer()}
+                  databaseOn={databaseOn}
+                  databaseBusy={databaseBusy}
+                  onDatabaseToggle={() => void onDatabaseToggle()}
                   onIngestFiles={ingestFiles}
                   onRemovePhoto={(i) =>
                     setAttachPhotos((list) => list.filter((_, j) => j !== i))

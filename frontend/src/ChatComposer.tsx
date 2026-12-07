@@ -1,7 +1,7 @@
 /** Liber bottom composer: attach · textarea · send; deck style via DeckStyleSheet. */
 
 import type { RefObject } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { ComposerPhotoChips } from "./ComposerPhotoChips";
 import { ContextPlaque } from "./ContextPlaque";
 import type { DeckStyle, DeckThemePackInfo } from "./deckStyle";
@@ -73,6 +73,9 @@ type Props = {
   /** Browse-away while another chat is generating. */
   awayHint?: string;
   onJumpToGenerating?: () => void;
+  databaseOn: boolean;
+  databaseBusy?: boolean;
+  onDatabaseToggle: () => void;
 };
 
 export function ChatComposer({
@@ -113,10 +116,11 @@ export function ChatComposer({
   onOpenDashboard,
   awayHint = "",
   onJumpToGenerating,
+  databaseOn,
+  databaseBusy = false,
+  onDatabaseToggle,
 }: Props) {
   const galleryRef = useRef<HTMLDivElement>(null);
-  /** UI-only for now — DB connect comes later. */
-  const [databaseOn, setDatabaseOn] = useState(false);
   const presentationOn = workMode === "presentation";
   const presentationHint =
     LIBER_MODE_PILLS.find((pill) => pill.id === "presentation")?.hint ??
@@ -310,10 +314,10 @@ export function ChatComposer({
             <button
               type="button"
               className={`composer-data composer-data-db${databaseOn ? " is-on" : ""}`}
-              disabled={busy}
-              title="База данных (скоро)"
+              disabled={busy || databaseBusy}
+              title="База данных"
               aria-pressed={databaseOn}
-              onClick={() => setDatabaseOn((on) => !on)}
+              onClick={onDatabaseToggle}
             >
               <IconDatabase size={15} />
               База данных

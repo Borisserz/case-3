@@ -91,6 +91,7 @@ export type LiberSendDeps = {
     workMode: LiberWorkMode;
     deckStyle: DeckStyle;
     chartPalette?: string;
+    databaseOn?: boolean;
     chatRef: RefObject<HTMLTextAreaElement | null>;
     setChat: Dispatch<SetStateAction<string>>;
     setChatTitle: Dispatch<SetStateAction<string | null>>;
@@ -152,6 +153,7 @@ export function useLiberRun(deps: LiberSendDeps) {
       workMode,
       deckStyle,
       chartPalette,
+      databaseOn,
       chatRef,
       setChat,
       setChatTitle,
@@ -343,6 +345,7 @@ async (override?: string, quiet?: { sourceText: string; outputMode: "chat"; titl
     chartPalette,
     priorRunId,
     carriedRunId: loadCarriedRun(),
+    useDatabase: Boolean(databaseOn),
   });
 
   try {
@@ -1116,6 +1119,18 @@ async (override?: string, quiet?: { sourceText: string; outputMode: "chat"; titl
       ...result,
       output_mode: result.output_mode || liveMode || "auto",
     };
+
+    const dbSource = (result.source_text || "").trim();
+    if (result.database_turn && dbSource) {
+      setSourceDraft({
+        title: "База данных",
+        text: dbSource,
+        fileName: "database.md",
+        viewMode: "text",
+      });
+      setFile(null);
+      setPlaqueDismissed(false);
+    }
 
     const resolvedMode = result.output_mode || liveMode || outMode || "auto";
     const isPresentationOnly = resolvedMode === "presentation";

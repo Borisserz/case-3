@@ -158,6 +158,28 @@ describe("buildRunFormData", () => {
     assert.equal(fd.get("chart_palette"), "sunset");
   });
 
+  it("posts use_database only when the database toggle is on", () => {
+    const base = {
+      file: null,
+      draftSnap: null,
+      chatTrim: "сколько продаж",
+      intentText: "сколько продаж",
+      photosSnapshot: [],
+      forbidCharts: false,
+      forbidImages: false,
+      maxCharts: 2,
+      maxImages: 2,
+      maxDiagrams: 2,
+      dryRun: false,
+      workMode: "report" as const,
+      deckStyle: DEFAULT_DECK_STYLE,
+    };
+    const off = buildRunFormData({ ...base, useDatabase: false });
+    assert.equal(off.get("use_database"), "false");
+    const on = buildRunFormData({ ...base, useDatabase: true });
+    assert.equal(on.get("use_database"), "true");
+  });
+
   it("prefers edited draftSnap.text over stale attached .txt File", async () => {
     const staleFile = new File(["Старый текст до правки"], "brief.txt", {
       type: "text/plain",

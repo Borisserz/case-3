@@ -1,4 +1,19 @@
 services:
+  mcppg:
+    build:
+      context: ./mcppg
+      dockerfile: Dockerfile
+    image: case-3:mcppg
+    platform: linux/amd64
+    restart: unless-stopped
+    env_file:
+      - path: ./mcppg/.env
+        required: false
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${MCPPG_HOST_PORT:-8020}:8000"
+
   stimulsoft:
     build:
       context: ./stimulsoft
@@ -44,6 +59,7 @@ services:
       PYTHONPATH: /app/src
       DASHBOARD_SERVICE_URL: http://stimulsoft:${VIEWER_PORT:-8040}
       DASHBOARD_PUBLIC_URL: "${DASHBOARD_PUBLIC_URL:-http://127.0.0.1:8040}"
+      MCPPG_URL: ${MCPPG_URL:-http://mcppg:8000}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

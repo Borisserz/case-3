@@ -30,9 +30,6 @@ export type { HistoryItem, HistoryFolder };
 type Props = {
   collapsed: boolean;
   onToggle: () => void;
-  healthReady: boolean;
-  healthLabel: string;
-  healthHint: string;
   /** Live Image API chip (ok / down) — Quiet Mono. */
   imageChipLabel?: string;
   imageChipOk?: boolean;
@@ -403,9 +400,6 @@ function SectionLabel({ children }: { children: string }) {
 export function Sidebar({
   collapsed,
   onToggle,
-  healthReady,
-  healthLabel,
-  healthHint,
   imageChipLabel,
   imageChipOk = false,
   imageChipHint = "",
@@ -490,13 +484,6 @@ export function Sidebar({
             aria-hidden={collapsed}
           >
             <span className="liber-sidebar-word">Inspectra</span>
-            <span
-              className={`liber-sidebar-live${healthReady ? " ok" : ""}`}
-              title={healthHint}
-            >
-              <span className="health-dot" aria-hidden />
-              {healthLabel}
-            </span>
           </div>
         </div>
         <button

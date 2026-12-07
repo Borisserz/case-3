@@ -104,6 +104,9 @@ export type RunResult = {
   memory_section?: string;
   /** This run is a file from another chat. Do not continue its transcript. */
   isolated?: boolean;
+  /** This turn asked mcppg. source_text is that answer. */
+  database_turn?: boolean;
+  source_text?: string;
   /** Live deck IR for editable twin canvas */
   deck?: import("../deckTypes").DeckIR | null;
   /** Liber composer mode that produced this run */

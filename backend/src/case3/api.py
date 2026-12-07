@@ -234,6 +234,13 @@ def _current_health_env_key() -> tuple[Any, ...]:
     )
 
 
+@app.get("/api/database/health")
+def api_database_health() -> dict[str, bool]:
+    from case3.database_ask import database_health
+
+    return {"ok": database_health()}
+
+
 @app.get("/api/health")
 def health(fresh: str | bool | None = None) -> dict[str, Any]:
     import time as _time
@@ -473,7 +480,30 @@ def _run_result_payload(
         "error": meta.get("error"),
         "warnings": _warnings(meta, max_images=mi),
         "insufficient_data": bool(meta.get("insufficient_data")),
+        "database_turn": bool(meta.get("database_turn")),
+        "source_text": _database_answer_text(meta),
     }
+
+
+def _database_answer_text(meta: dict[str, Any]) -> str:
+    """Full mcppg answer for this turn. Empty unless the run asked the database."""
+    if not meta.get("database_turn"):
+        return ""
+    raw = meta.get("source")
+    if not isinstance(raw, str) or not raw.strip():
+        return ""
+    path = Path(raw).expanduser().resolve()
+    root = (run_store.ROOT / "runs").resolve()
+    try:
+        path.relative_to(root)
+    except ValueError:
+        return ""
+    if not path.is_file():
+        return ""
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
 
 
 def _user_source_text(meta: dict[str, Any]) -> str:
@@ -514,6 +544,7 @@ class _PipelineJob:
     max_diagrams: int
     user_figures: list[dict[str, Any]] | None
     output_mode: str
+    use_database: bool = False
 
     def kwargs(self) -> dict[str, Any]:
         return {
@@ -527,6 +558,7 @@ class _PipelineJob:
             "max_diagrams": self.max_diagrams,
             "user_figures": self.user_figures,
             "output_mode": self.output_mode,
+            "use_database": self.use_database,
         }
 
 
@@ -1491,11 +1523,40 @@ def _bg_run_pipeline(
     user_figures: list[dict[str, Any]] | None = None,
     output_mode: str = "auto",
     slot_gen: int | None = None,
+    use_database: bool = False,
 ) -> None:
     # print+flush: uvicorn often hides case3.api INFO; Win desk needs a visible line.
     print(f"[case3] pipeline thread start run_id={run_id}", flush=True)
     log.info("pipeline thread start run_id=%s", run_id)
     try:
+        if use_database and not dry_run:
+            from case3.database_ask import DatabaseAskError
+            from case3.database_turn import apply_database_source
+            from case3.input_validation import current_turn_user_text
+
+            question = current_turn_user_text(intent)
+            logs = run_store.ROOT / "runs" / "logs" / run_id
+            try:
+                apply_database_source(src_path, question=question, logs_dir=logs)
+            except DatabaseAskError:
+                out = run_store.ROOT / "runs" / "out" / run_id
+                from case3.run_events import EVENTS
+                from case3.run_meta import update_meta
+
+                def _mut(m: dict[str, Any]) -> None:
+                    if not m:
+                        m["run_id"] = run_id
+                    m.update(
+                        {
+                            "status": "error",
+                            "stage": "error",
+                            "error": "База не ответила",
+                        }
+                    )
+
+                update_meta(out, _mut, logs_dir=logs)
+                EVENTS.publish_terminal(run_id, "error", error="База не ответила")
+                return
         run_pipeline(
             src_path,
             project_root=run_store.ROOT,
@@ -1885,11 +1946,13 @@ async def api_run(
     prior_run_id: str = Form(""),
     carried_run_id: str = Form(""),
     attachments_json: str = Form(""),
+    use_database: str = Form("false"),
     x_workspace_id: str | None = Header(default=None, alias="X-Workspace-Id"),
 ) -> JSONResponse:
     no_charts = _as_bool(forbid_charts)
     no_images = _as_bool(forbid_images)
     is_dry = _as_bool(dry_run)
+    db_on = _as_bool(use_database)
     is_auto = _as_bool(chart_auto)
     mode = (photo_mode or "document").strip().lower()
     if mode not in {"document", "edit"}:
@@ -2357,6 +2420,7 @@ async def api_run(
         "status": "running",
         "stage": "llm",
         "stage_detail": "жду модель…",
+        "database_turn": db_on,
         "chat_notice": "\n\n".join(
             part
             for part in (
@@ -2381,6 +2445,7 @@ async def api_run(
         max_diagrams=max_diagrams,
         user_figures=user_figures,
         output_mode=out_mode,
+        use_database=db_on,
     )
     waiting_detail = (
         f"Жду прогон {waiting_for}" if waiting_for else "Жду текущий прогон"

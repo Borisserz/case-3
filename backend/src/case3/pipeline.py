@@ -382,6 +382,8 @@ def carry_chat_prompt(meta: dict[str, Any], previous: dict[str, Any] | None) -> 
     carried = str(prev.get("carried_run_id") or "").strip()
     if carried and not str(meta.get("carried_run_id") or "").strip():
         meta["carried_run_id"] = carried
+    if prev.get("database_turn") and not meta.get("database_turn"):
+        meta["database_turn"] = True
     route_plan = prev.get("route_plan")
     if isinstance(route_plan, dict) and not isinstance(meta.get("route_plan"), dict):
         meta["route_plan"] = dict(route_plan)
@@ -1809,7 +1811,7 @@ def run_pipeline(
                 or wants_chat_diagram(turn_text)
                 or should_auto_chat_chart(turn_text, source_raw)
             )
-        if prior:
+        if prior and not meta.get("database_turn"):
             screened = source_for_followup(
                 source_raw,
                 dashboard_screens(root, prior),
