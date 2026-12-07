@@ -440,7 +440,7 @@ export function imageChipFromHealth(health: {
     };
   }
   if (health.image_api_ok) {
-    return { label: "Фото: готово", ok: true, hint: "Сервис изображений отвечает" };
+    return { label: "", ok: true, hint: "Сервис изображений отвечает" };
   }
   return {
     label: "",

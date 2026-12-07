@@ -779,6 +779,17 @@ def _drop_bare_headings_once(body: str) -> str:
     return "".join(parts)
 
 
+def separate_stacked_figures(tex: str) -> str:
+    """A figure needs a sentence before it. Two figures in a row get a bridge."""
+    if not tex or r"\begin{figure" not in tex:
+        return tex
+    pattern = re.compile(
+        r"(\\end\{figure\*?\}[ \t]*\n)(?:[ \t]*\n)*([ \t]*\\begin\{figure)",
+    )
+    bridge = r"\1\nНиже тот же источник, другим срезом.\n\n\2"
+    return pattern.sub(bridge, tex)
+
+
 def drop_bare_headings(tex: str) -> str:
     """Drop a section heading that has no sentence, table, or figure under it.
 

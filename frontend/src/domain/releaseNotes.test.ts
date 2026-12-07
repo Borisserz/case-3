@@ -29,6 +29,8 @@ test("1.1 records the December work and 1.0 keeps the desk", () => {
   assert.match(currentText, /разными цветами/);
   assert.match(currentText, /разговор и документ/);
   assert.match(currentText, /шести графиков/);
+  assert.match(currentText, /База данных/);
+  assert.match(currentText, /только читает/);
   assert.match(firstText, /PDF и Word/);
   assert.match(firstText, /BI система/);
   assert.match(firstText, /слайды/);

@@ -1191,6 +1191,9 @@ def generate_document(
         source=grounding_text,
         intent=intent_text,
     )
+    from case3.tex_prose import separate_stacked_figures
+
+    tex = separate_stacked_figures(tex)
     if dropped:
         log.warning(
             "fact_ground dropped ungrounded number(s): %s",

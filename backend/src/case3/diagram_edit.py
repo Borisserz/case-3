@@ -401,6 +401,51 @@ def _parse_refine_response(raw: str, target_id: str) -> dict[str, Any] | None:
     return item
 
 
+_NODE_RENAME = re.compile(
+    r"^(?:переимен\w*|замени)\s+узел\s+(.+?)\s+(?:в|на)\s+(.+?)$",
+    re.IGNORECASE,
+)
+_NODE_LABEL = re.compile(
+    r"(\[\[|\[|\(\(|\(|\{)([^\[\]\(\)\{\}]+?)(\]\]|\]|\)\)|\)|\})"
+)
+
+
+def parse_node_rename(instruction: str | None) -> tuple[str, str] | None:
+    """«Переименуй узел Сверка в План» → (Сверка, План). Other edits stay on the model."""
+    raw = (instruction or "").strip().strip(".")
+    raw = raw.replace("ё", "е").replace("Ё", "Е")
+    match = _NODE_RENAME.match(raw)
+    if not match:
+        return None
+    old = match.group(1).strip(" «»\"'")
+    new = match.group(2).strip(" «»\"'")
+    if not old or not new or old.casefold() == new.casefold():
+        return None
+    if re.search(r"\s+(?:и|а|потом|после|добав)\s+", new, flags=re.IGNORECASE):
+        return None
+    return old, new
+
+
+def rename_node_labels(mermaid: str, old: str, new: str) -> tuple[str, int]:
+    """Replace a node label. Edges and other nodes stay. Returns (text, hits)."""
+    want = old.casefold().strip()
+    hits = 0
+
+    def _repl(match: re.Match[str]) -> str:
+        nonlocal hits
+        label = match.group(2).strip()
+        bare = label.strip("\"'")
+        if bare.casefold() != want:
+            return match.group(0)
+        hits += 1
+        if label[:1] in {"'", '"'}:
+            quote = label[0]
+            return f"{match.group(1)}{quote}{new}{quote}{match.group(3)}"
+        return f"{match.group(1)}{new}{match.group(3)}"
+
+    return _NODE_LABEL.sub(_repl, mermaid or ""), hits
+
+
 def refine_diagram_in_run(
     out_dir: Path,
     diagram_id: str,
@@ -447,59 +492,77 @@ def refine_diagram_in_run(
             pass
     intent = str(meta.get("intent") or "")
 
-    from case3.prompts import load as load_prompt
+    renamed = parse_node_rename(instr)
+    if renamed:
+        old, new = renamed
+        mermaid, hits = rename_node_labels(str(item.get("mermaid") or ""), old, new)
+        if hits == 0:
+            raise DiagramEditError(f"на схеме нет узла «{old}»")
+        refined = {
+            "id": did,
+            "title": item.get("title") or did,
+            "type": item.get("type") or "flowchart",
+            "mermaid": mermaid,
+        }
+    else:
+        refined = None
 
-    system = load_prompt(
-        "diagram_refine",
-        DIAGRAM_COLOR_TABLE=format_diagram_color_prompt(palette),
-    )
     from case3.diagram_types import (
         DIAGRAM_TYPE_IDS,
         diagram_type_label,
         parse_diagram_type_choice,
     )
 
-    forced_type = parse_diagram_type_choice(instr)
-    user = (
-        f"## User Instruction\n{instr}\n\n"
-        f"## Current Diagram to Modify\n"
-        f"ID: {did}\n"
-        f"Title: {item.get('title') or did}\n"
-        f"Type: {item.get('type') or 'flowchart'}\n"
-        f"Mermaid:\n{item.get('mermaid') or ''}\n\n"
-        f"## Source Context\n{source[:10000] if source else '(none)'}\n\n"
-        f"## Intent Context\n{intent if intent else '(none)'}\n"
-    )
-    if forced_type and forced_type != "auto" and forced_type in DIAGRAM_TYPE_IDS:
-        user += (
-            "\n## Смена типа (обязательно)\n"
-            f"Перерисуй схему как `{forced_type}` "
-            f"({diagram_type_label(forced_type)}). "
-            f"`diagram.type` = `{forced_type}`. "
-            "Первая строка mermaid должна соответствовать новому типу. "
-            "Разрешено полностью сменить структуру узлов под новый тип "
-            "(это не дифференциальный микро-патч).\n"
+    forced_type = None
+    if refined is None:
+        from case3.prompts import load as load_prompt
+
+        system = load_prompt(
+            "diagram_refine",
+            DIAGRAM_COLOR_TABLE=format_diagram_color_prompt(palette),
         )
-        if forced_type != "flowchart":
+
+        forced_type = parse_diagram_type_choice(instr)
+        user = (
+            f"## User Instruction\n{instr}\n\n"
+            f"## Current Diagram to Modify\n"
+            f"ID: {did}\n"
+            f"Title: {item.get('title') or did}\n"
+            f"Type: {item.get('type') or 'flowchart'}\n"
+            f"Mermaid:\n{item.get('mermaid') or ''}\n\n"
+            f"## Source Context\n{source[:10000] if source else '(none)'}\n\n"
+            f"## Intent Context\n{intent if intent else '(none)'}\n"
+        )
+        if forced_type and forced_type != "auto" and forced_type in DIAGRAM_TYPE_IDS:
             user += (
-                "Не копируй `classDef` / `:::role` из flowchart — "
-                f"для `{forced_type}` они не нужны и ломают рендер. "
-                "В mermaid-строке пиши обычные кавычки, без JSON-экранирования.\n"
+                "\n## Смена типа (обязательно)\n"
+                f"Перерисуй схему как `{forced_type}` "
+                f"({diagram_type_label(forced_type)}). "
+                f"`diagram.type` = `{forced_type}`. "
+                "Первая строка mermaid должна соответствовать новому типу. "
+                "Разрешено полностью сменить структуру узлов под новый тип "
+                "(это не дифференциальный микро-патч).\n"
             )
-    elif forced_type == "auto":
-        user += (
-            "\n## Тип схемы\n"
-            "Выбери наилучший тип из whitelist под Source и перерисуй схему.\n"
-        )
+            if forced_type != "flowchart":
+                user += (
+                    "Не копируй `classDef` / `:::role` из flowchart — "
+                    f"для `{forced_type}` они не нужны и ломают рендер. "
+                    "В mermaid-строке пиши обычные кавычки, без JSON-экранирования.\n"
+                )
+        elif forced_type == "auto":
+            user += (
+                "\n## Тип схемы\n"
+                "Выбери наилучший тип из whitelist под Source и перерисуй схему.\n"
+            )
 
-    try:
-        raw = client.complete(system=system, user_text=user)
-    except Exception as exc:
-        raise DiagramEditError(f"LLM refine failed: {exc}") from exc
+        try:
+            raw = client.complete(system=system, user_text=user)
+        except Exception as exc:
+            raise DiagramEditError(f"LLM refine failed: {exc}") from exc
 
-    refined = _parse_refine_response(raw or "", did)
-    if not refined:
-        raise DiagramEditError("модель не вернула валидную схему по инструкции")
+        refined = _parse_refine_response(raw or "", did)
+        if not refined:
+            raise DiagramEditError("модель не вернула валидную схему по инструкции")
 
     dtype = str(refined.get("type") or item.get("type") or "flowchart").strip() or "flowchart"
     if forced_type and forced_type in DIAGRAM_TYPE_IDS:

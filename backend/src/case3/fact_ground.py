@@ -75,6 +75,10 @@ class TableGrid:
         self.all_row_norms: set[str] = set()
         self.phrase_norms: list[tuple[re.Pattern[str], set[str]]] = []
         self.full_phrase_norms: list[tuple[re.Pattern[str], set[str], set[str]]] = []
+        # Full label («минская» vs «г минск») → column stem → cell norms.
+        self.label_cells: dict[str, dict[str, set[str]]] = {}
+        # (label key, norm, line before the colon) from «План: Брестская 400».
+        self.prose_pairs: list[tuple[str, str, str]] = []
 
     def add(
         self,
@@ -220,6 +224,10 @@ def table_grid(source: str) -> TableGrid:
     phrase_map: dict[str, tuple[str, set[str]]] = {}
     all_phrase_map: dict[str, tuple[set[str], set[str]]] = {}
     for raw_label, lkey, stems, cells in row_entries:
+        if lkey:
+            bucket = grid.label_cells.setdefault(lkey, {})
+            for col, norms in cells.items():
+                bucket.setdefault(col, set()).update(norms)
         unique = {stem for stem in stems if len(stem_labels.get(stem, set())) == 1}
         keys = unique or stems
         row_all_norms: set[str] = set()
@@ -442,6 +450,7 @@ def table_grid(source: str) -> TableGrid:
                     grid.phrase_norms[idx_p] = (pat, pnorms | cross_p)
 
     _add_derivatives(grid, source or "")
+    _ingest_prose_pairs(grid, source or "")
     return grid
 
 
@@ -771,7 +780,7 @@ def _row_norms_for_label(label: str, grid: TableGrid | None) -> set[str] | None:
     return grid.rows[hits[0]]
 
 
-def _rewrite_chart_body(kind: str, body: str, reject, slot_reject=None) -> str:
+def _rewrite_chart_body(kind: str, body: str, reject, slot_reject=None, slot_value=None) -> str:
     """``[100,40]`` is two points. ``12,5`` is one point and is written with a dot."""
     empty = "null" if kind.lower() == "data" else "''"
     is_data = kind.lower() == "data"
@@ -792,6 +801,12 @@ def _rewrite_chart_body(kind: str, body: str, reject, slot_reject=None) -> str:
         taken = take_chart_number(text, index)
         if taken:
             token, index = taken
+            if is_data and slot_value is not None:
+                fixed = slot_value(token, slot)
+                if fixed is not None:
+                    parts.append(fixed)
+                    slot += 1
+                    continue
             bad = reject(token)
             if not bad and is_data and slot_reject is not None:
                 bad = slot_reject(token, slot)
@@ -1455,9 +1470,22 @@ def ground_generated(
                 )
         if isinstance(item.get("mermaid"), str):
             item["mermaid"] = _scrub_mermaid(
-                item["mermaid"], global_ok, bindings, grid=grid, message_ok=message_ok
+                item["mermaid"],
+                global_ok,
+                bindings,
+                grid=grid,
+                message_ok=message_ok,
+                source_text=f"{source}\n{intent}",
             )
-    return tex, charts, figures, diagrams, dropped
+    kept_charts: list[dict[str, Any]] = []
+    for item in charts:
+        if _kpi_year_card(item):
+            cid = str(item.get("id") or "")
+            if cid:
+                tex = _drop_chart_slot(tex, cid)
+            continue
+        kept_charts.append(item)
+    return tex, kept_charts, figures, diagrams, dropped
 
 
 _MERMAID_DIRECTIVE = re.compile(
@@ -1467,6 +1495,63 @@ _MERMAID_DIRECTIVE = re.compile(
 )
 
 
+def _month_in_source(word: str, blob: str) -> bool:
+    folded = (blob or "").casefold().replace("ё", "е")
+    key = (word or "").casefold().replace("ё", "е")
+    for stem in _MONTH_STEMS:
+        if not key.startswith(stem):
+            continue
+        return re.search(r"(?<![а-яё])" + stem, folded) is not None
+    return False
+
+
+def _scrub_foreign_months(line: str, blob: str) -> str:
+    def repl_bracket(match: re.Match[str]) -> str:
+        inner = match.group(1)
+
+        def repl_word(word: re.Match[str]) -> str:
+            if _month_in_source(word.group(0), blob):
+                return word.group(0)
+            return "Шаг"
+
+        nxt = _MONTH_WORD.sub(repl_word, inner)
+        nxt = re.sub(r"(?:Шаг)(?:\s+Шаг)+", "Шаг", nxt).strip()
+        return "[" + (nxt or "Шаг") + "]"
+
+    return re.sub(r"\[([^\]]*)\]", repl_bracket, line)
+
+
+def _kpi_year_card(item: dict[str, Any]) -> bool:
+    """A KPI whose value is a calendar year is not a receipt."""
+    html = str(item.get("html") or "")
+    if str(item.get("type") or "").lower() != "kpi" and "kpi" not in html.lower():
+        return False
+    from case3.chart_harden import _parse_kpi_value_label
+
+    value, label = _parse_kpi_value_label(html)
+    if not re.fullmatch(r"(?:19|20)\d{2}", value.replace(" ", "")):
+        return False
+    return re.search(r"\bгод(?:а|у|ом)?\b|\byear\b", label, re.I) is None
+
+
+def _drop_chart_slot(tex: str, cid: str) -> str:
+    if not tex or not cid:
+        return tex
+    pattern = re.compile(
+        r"\\begin\{figure\*?\}.*?\\label\{chart:"
+        + re.escape(cid)
+        + r"\}.*?\\end\{figure\*?\}",
+        re.DOTALL,
+    )
+    tex = pattern.sub("", tex)
+    tex = re.sub(
+        rf"(?m)^[ \t]*%CASE3_CHART:{re.escape(cid)}%[^\n]*\r?\n?",
+        "",
+        tex,
+    )
+    return tex
+
+
 def _scrub_mermaid(
     mermaid: str,
     global_ok: set[str],
@@ -1474,6 +1559,7 @@ def _scrub_mermaid(
     *,
     grid: TableGrid | None = None,
     message_ok: set[str] | None = None,
+    source_text: str = "",
 ) -> str:
     """Drop stray numbers in node/edge labels without mangling Mermaid directives or edges."""
     out_lines: list[str] = []
@@ -1493,12 +1579,162 @@ def _scrub_mermaid(
         cleaned = _NUM.sub(_clean_match, line)
         cleaned = re.sub(r" {2,}", " ", cleaned)
         cleaned = re.sub(r" +([\]\)\"\|])", r"\1", cleaned)
+        if source_text:
+            cleaned = _scrub_foreign_months(cleaned, source_text)
         out_lines.append(cleaned)
     return "\n".join(out_lines)
 
 
 def _kicker_chrome(value: object) -> bool:
     return bool(re.fullmatch(r"\d{1,2}(?:/\d{1,2})?", str(value or "").strip()))
+
+
+_MONTH_COLS = frozenset(
+    {
+        "январь",
+        "февраль",
+        "март",
+        "апрель",
+        "май",
+        "июнь",
+        "июль",
+        "август",
+        "сентябрь",
+        "октябрь",
+        "ноябрь",
+        "декабрь",
+    }
+)
+_PROSE_PAIR = re.compile(
+    r"((?:г\.\s*)?[A-Za-zА-Яа-яЁё][^,;\n\d]{0,40}?)\s+"
+    r"(\d[\d \u00a0]*(?:[.,]\d+)?)\s*%?"
+)
+_MONTH_WORD = re.compile(
+    r"январ\w*|феврал\w*|март\w*|апрел\w*|(?<![а-яё])ма[йяе](?![а-яё])|"
+    r"июн\w*|июл\w*|август\w*|сентябр\w*|октябр\w*|ноябр\w*|декабр\w*",
+    re.IGNORECASE,
+)
+_MONTH_STEMS = (
+    "январ",
+    "феврал",
+    "март",
+    "апрел",
+    "май",
+    "июн",
+    "июл",
+    "август",
+    "сентябр",
+    "октябр",
+    "ноябр",
+    "декабр",
+)
+
+
+def _resolve_label_key(label: str, grid: TableGrid | None) -> str:
+    if grid is None or not grid.label_cells:
+        return ""
+    lkey = _label_key(label)
+    if lkey in grid.label_cells:
+        return lkey
+    hits = [
+        key
+        for key in grid.label_cells
+        if key.startswith(lkey + " ") or lkey.startswith(key + " ")
+    ]
+    return hits[0] if len(hits) == 1 else ""
+
+
+def _cells_for_label(label: str, grid: TableGrid | None) -> dict[str, set[str]] | None:
+    key = _resolve_label_key(label, grid)
+    if not key or grid is None:
+        return None
+    return grid.label_cells.get(key)
+
+
+def _series_column(series: str, grid: TableGrid | None) -> str:
+    if grid is None or not series:
+        return ""
+    stems = _name_stems(series)
+    hits = [col for col in grid.columns if col in stems]
+    return hits[0] if len(hits) == 1 else ""
+
+
+def _row_period_sum(cells: dict[str, set[str]]) -> str:
+    from decimal import Decimal, InvalidOperation
+
+    total = Decimal(0)
+    found = 0
+    for col, norms in cells.items():
+        if col not in _MONTH_COLS or len(norms) != 1:
+            continue
+        try:
+            total += Decimal(next(iter(norms)))
+        except InvalidOperation:
+            return ""
+        found += 1
+    if found < 2:
+        return ""
+    if total == total.to_integral_value():
+        return str(int(total))
+    text = format(total, "f").rstrip("0").rstrip(".")
+    return text
+
+
+def _ingest_prose_pairs(grid: TableGrid, source: str) -> None:
+    """«План на квартал: Брестская 400, …» is a cell, not a free number."""
+    known = set(grid.label_cells)
+    if not known:
+        return
+    for raw in (source or "").splitlines():
+        if ":" not in raw or raw.strip().startswith("|"):
+            continue
+        head, tail = raw.split(":", 1)
+        found: list[tuple[str, str]] = []
+        for name, num in _PROSE_PAIR.findall(tail):
+            lkey = _label_key(name.strip(" ."))
+            if lkey not in known:
+                hits = [
+                    key
+                    for key in known
+                    if key.startswith(lkey + " ") or lkey.startswith(key + " ")
+                ]
+                if len(hits) != 1:
+                    continue
+                lkey = hits[0]
+            norms = number_norms(num)
+            if len(norms) != 1:
+                continue
+            found.append((lkey, next(iter(norms))))
+        if len(found) < 2:
+            continue
+        ctx = head.casefold().replace("ё", "е")
+        for lkey, norm in found:
+            grid.prose_pairs.append((lkey, norm, ctx))
+
+
+def _prose_norms(grid: TableGrid | None, label: str, *, kind: str) -> set[str]:
+    if grid is None:
+        return set()
+    lkey = _resolve_label_key(label, grid)
+    if not lkey:
+        return set()
+    out: set[str] = set()
+    for key, norm, ctx in grid.prose_pairs:
+        if key != lkey:
+            continue
+        if kind == "plan" and "план" in ctx:
+            out.add(norm)
+        elif kind == "share" and ("дол" in ctx or "процент" in ctx):
+            out.add(norm)
+    return out
+
+
+def _one_or_token(token: str, norm: str, allowed: set[str]) -> str:
+    if _has_norm(allowed, norm):
+        return token
+    if len(allowed) == 1:
+        return next(iter(allowed))
+    return "null"
 
 
 def _row_shares_for_label(label: str, grid: TableGrid | None) -> set[str] | None:
@@ -1609,13 +1845,73 @@ def _scrub_html_bound(
             return False
         return True
 
+    series_box = [""]
+
+    def slot_value(token: str, slot: int) -> str | None:
+        """A point on a known row is that cell, not any number from the row."""
+        norm = _norm_num(token)
+        if not norm or grid is None or slot >= len(labels):
+            return None
+        if message_ok and _has_norm(message_ok, norm):
+            return token
+        if _bound_allows(norm, slot):
+            return token
+        cells = _cells_for_label(labels[slot], grid)
+        if cells is None:
+            return None
+        series = series_box[0]
+        col = _series_column(series, grid)
+        if col:
+            return _one_or_token(token, norm, cells.get(col) or set())
+        blob = f"{series} {caption}"
+        if re.search(r"факт", series, re.I) and re.search(r"квартал", blob, re.I):
+            total = _row_period_sum(cells)
+            if not total:
+                return "null"
+            return token if _has_norm({total}, norm) else total
+        # cutout:'60%' is not a share chart. Only the caption, type, or series name.
+        series_is_share = bool(
+            (chart_type or "").strip().lower() == "donut"
+            or re.search(r"doughnut", html or "", re.I)
+            or _mentions_share(caption)
+            or _mentions_share(series)
+        )
+        if series_is_share:
+            prose = _prose_norms(grid, labels[slot], kind="share")
+            if prose:
+                return _one_or_token(token, norm, prose)
+            shares = _row_shares_for_label(labels[slot], grid)
+            if shares is None:
+                return None
+            if _has_norm(shares, norm):
+                return token
+            return "null"
+        if re.search(r"план", series, re.I):
+            prose = _prose_norms(grid, labels[slot], kind="plan")
+            if prose:
+                return _one_or_token(token, norm, prose)
+            return "null"
+        row_norms: set[str] = set()
+        for vals in cells.values():
+            row_norms |= set(vals)
+        if _has_norm(row_norms, norm):
+            return token
+        return "null"
+
     def repl(match: re.Match[str]) -> str:
         kind = match.group(1)
+        series_box[0] = ""
+        if kind.lower() == "data":
+            before = (html or "")[max(0, match.start() - 500) : match.start()]
+            found = list(re.finditer(r"\blabel\s*:\s*['\"]([^'\"]+)['\"]", before))
+            if found:
+                series_box[0] = found[-1].group(1)
         return _rewrite_chart_body(
             kind,
             match.group(2),
             token_reject,
             slot_reject if kind.lower() == "data" else None,
+            slot_value if kind.lower() == "data" else None,
         )
 
     def repl_quote(match: re.Match[str]) -> str:

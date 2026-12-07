@@ -763,7 +763,11 @@ def _pipeline_print_and_summary(
         _sync_render_meta_fields()
         bump("summary")
         summary_text, summary_status, media_facts = fut_s.result()
-    summary_text = seal_chat_summary(summary_text, media_facts)
+    tex_now = ""
+    tex_path = out / "source.tex"
+    if tex_path.is_file():
+        tex_now = tex_path.read_text(encoding="utf-8")
+    summary_text = seal_chat_summary(summary_text, media_facts, tex=tex_now)
     BUS.finish(run_id, summary_text or "", summary_status)
     meta["chat_summary"] = summary_text or ""
     meta["summary_status"] = summary_status

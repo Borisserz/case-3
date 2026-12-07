@@ -1038,9 +1038,6 @@ export default function App() {
         <Sidebar
           collapsed={sidebarCollapsed}
           onToggle={() => setSidebarCollapsed((c) => !c)}
-          imageChipLabel={imageChip.label}
-          imageChipOk={imageChip.ok}
-          imageChipHint={imageChip.hint}
           history={history}
           folders={folders}
           onNew={() => {

@@ -1687,7 +1687,11 @@ def parse_diagram_branch(text: str | None) -> str | None:
         re.IGNORECASE,
     ) and section_target(raw):
         return None
-    if not re.search(r"добав|вставь|допиш|убери|удали", raw, re.IGNORECASE):
+    if not re.search(
+        r"добав|вставь|допиш|убери|удали|переименуй|переимен|замени\s+узел|назови\s+узел",
+        raw,
+        re.IGNORECASE,
+    ):
         return None
     if not re.search(r"ветк|узел|блок|раздел", raw, re.IGNORECASE):
         return None
@@ -2081,6 +2085,18 @@ def resolve_act(
                     kind="talk",
                     say="Графиков в этом чате ещё нет. Могу собрать отчёт или презу.",
                 )
+            return ChatAct(
+                kind="revise",
+                op="recolor_charts",
+                palette=palette,
+                say=f"Перекрашиваю графики в {PALETTE_LABELS[palette]}.",
+            )
+        palette = _named(raw, _PALETTES)
+        if (
+            palette
+            and re.search(r"презентац", raw, re.IGNORECASE)
+            and (has_deck or has_chart or has_report)
+        ):
             return ChatAct(
                 kind="revise",
                 op="recolor_charts",

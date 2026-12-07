@@ -1152,6 +1152,12 @@ def fact_conflict(user_text: str | None, source: str | None) -> tuple[str, str, 
                 user_norm in grid.rows.get(stem, set()) for stem in row_stems
             ):
                 continue
+            quoted = {_norm_num(h.group()) for h in _NUM.finditer(raw)}
+            row_vals: set[str] = set()
+            for stem in user_stems:
+                row_vals |= set(grid.rows.get(stem) or ())
+            if user_norm not in row_vals and quoted & row_vals:
+                continue
         same_subject_same_value = False
         for other in _NUM.finditer(doc):
             if _norm_num(other.group()) != user_norm:
@@ -1184,6 +1190,52 @@ def conflict_question(word: str, doc: str, user: str) -> str:
         f"В документе у «{label}» стоит {doc}, ты написал {user}. "
         f"Напиши {user}, чтобы оставить твоё, или {doc}, чтобы оставить документ."
     )
+
+
+def seal_answer_numbers(answer: str, source: str, user_line: str) -> str:
+    """A chat line may not invent a number or replace a source cell in silence."""
+    source_norms = number_norms(source)
+    user_norms = number_norms(user_line)
+    answer_norms = number_norms(answer)
+    if not source_norms and not user_norms and answer_norms:
+        return "В этом сообщении числа нет."
+    foreign = user_norms - source_norms
+    # «если бы было 999 при факте 210» already names the document cell.
+    if user_norms & source_norms:
+        return answer
+    if not (
+        source_norms
+        and foreign
+        and (answer_norms & foreign)
+        and not (answer_norms & source_norms)
+    ):
+        return answer
+    user_norm = next(iter(answer_norms & foreign))
+    if "|" not in (source or ""):
+        return conflict_question("источнике", next(iter(source_norms)), user_norm)
+    from case3.fact_ground import _MONTH_COLS, table_grid
+
+    grid = table_grid(source)
+    words = set(re.findall(r"[а-яё]{3,}", (answer or "").casefold().replace("ё", "е")))
+    folded = (answer or "").casefold().replace("ё", "е")
+    hits: list[tuple[str, dict[str, set[str]]]] = []
+    for lkey, cells in grid.label_cells.items():
+        tokens = [tok for tok in lkey.split() if len(tok) >= 3]
+        if tokens and all(tok in words for tok in tokens):
+            hits.append((lkey, cells))
+    hits.sort(key=lambda item: len(item[0]), reverse=True)
+    for lkey, cells in hits:
+        for col, norms in cells.items():
+            if (
+                col in _MONTH_COLS
+                and norms
+                and (col in folded or (len(col) >= 4 and col[:4] in folded))
+            ):
+                return conflict_question(lkey, next(iter(norms)), user_norm)
+        if cells:
+            first = next(iter(next(iter(cells.values()))))
+            return conflict_question(lkey, first, user_norm)
+    return conflict_question("источнике", next(iter(source_norms)), user_norm)
 
 
 def invention_question(tokens: list[str]) -> str:
@@ -2724,6 +2776,8 @@ def try_chat_answer(
     else:
         spoken = text or chat_fallback()
     spoken = _strip_fake_images(_hide_memory_marks(spoken))
+    if not _answering_choice(intent):
+        spoken = seal_answer_numbers(spoken, source, latest_user_line(intent))
     if landing:
         spoken = _first_sentences(spoken, 4)
     if streamed_chunks:

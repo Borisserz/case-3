@@ -161,11 +161,39 @@ def omit_assembly_gaps(text: str) -> str:
     return "\n\n".join(blocks)
 
 
+def align_summary_inventory(text: str, tex: str) -> str:
+    """Don't claim a table that is not in the file, or deny a diagram that is."""
+    if not (text or "").strip() or not (tex or "").strip():
+        return text or ""
+    has_table = bool(re.search(r"\\begin\{tabular", tex))
+    has_diagram = bool(re.search(r"dia_\d+", tex))
+    parts = re.split(r"(?<=[.!?…])\s+", text.strip())
+    kept: list[str] = []
+    for part in parts:
+        claims_table = bool(re.search(r"таблиц", part, re.I)) and bool(
+            re.search(
+                r"есть|имеет|приведен|входит|в документе|в отч[её]те|содержит",
+                part,
+                re.I,
+            )
+        )
+        denies_diagram = bool(re.search(r"схем", part, re.I)) and bool(
+            re.search(r"не\s+вошл|не\s+попал|нет\s+схем|не\s+включен", part, re.I)
+        )
+        if claims_table and not has_table:
+            continue
+        if denies_diagram and has_diagram:
+            continue
+        kept.append(part)
+    return " ".join(kept).strip()
+
+
 def seal_chat_summary(
     text: str,
     media: dict[str, Any] | None,
     *,
     render_error: str = "",
+    tex: str = "",
 ) -> str:
     """Publish a ready line only after print. A TeX failure replaces it."""
     err = (render_error or "").strip()
@@ -177,7 +205,10 @@ def seal_chat_summary(
         )
         shown = " ".join(part for part in (bang, loc) if part) or err.splitlines()[0][:240]
         return f"PDF не собрался. {shown}"
-    return omit_assembly_gaps(text or "")
+    cleaned = omit_assembly_gaps(text or "")
+    if tex:
+        cleaned = align_summary_inventory(cleaned, tex)
+    return cleaned
 
 
 def local_summary_blurb(

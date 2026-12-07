@@ -1754,46 +1754,6 @@ button:disabled {
   gap: 0.15rem;
 }
 
-.liber-image-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  margin: 0 0.2rem 0.35rem;
-  padding: 0.28rem 0.55rem;
-  border-radius: 6px;
-  font-size: 0.68rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: var(--ink-2);
-  background: color-mix(in srgb, var(--paper) 88%, var(--ink) 4%);
-  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-}
-.liber-image-chip .health-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--muted-2);
-  flex-shrink: 0;
-}
-.liber-image-chip.is-ok .health-dot {
-  background: var(--accent, #3d5a45);
-}
-.liber-image-chip.is-down {
-  color: var(--ink);
-  border-color: color-mix(in srgb, #9f1239 28%, var(--border));
-}
-.liber-image-chip.is-down .health-dot {
-  background: #9f1239;
-}
-.liber-sidebar.is-collapsed .liber-image-chip .liber-side-label {
-  display: none;
-}
-.liber-sidebar.is-collapsed .liber-image-chip {
-  justify-content: center;
-  padding: 0.35rem;
-  margin-inline: auto;
-}
-
 .liber-sidebar-settings {
   margin-bottom: 0.15rem;
 }

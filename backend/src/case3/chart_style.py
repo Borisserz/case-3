@@ -521,7 +521,7 @@ def _category_name_hits(label: str, query: str) -> bool:
 _CATEGORY_STOP = re.compile(
     r"^(?:для|сделай|сделать|создай|создать|измени|изменить|покрась|перекрась|"
     r"покрасить|перекрасить|поменяй|поменять|цвет|цвета|цветом|"
-    r"график\w*|столбц\w*|столб\w*|серия|серию|диаграмм\w*|легенд\w*|"
+    r"график\w*|столбц\w*|столб\w*|серия|серию|категори\w*|диаграмм\w*|легенд\w*|"
     r"кругов\w*|линейн\w*|пончик\w*|"
     r"на|в|из|и|а|как|или|тоже|ещё|еще|пожалуйста|этот|эта|это|эту)$",
     re.IGNORECASE,
@@ -675,6 +675,7 @@ def parse_series_hues(text: str | None) -> dict[str, str]:
         return {}
     out: dict[str, str] = {}
     had_dlya = False
+    explicit: set[str] = set()
     for part in re.split(r"[,;]+|(?:\s+и\s+)", raw):
         part = part.strip()
         if not part:
@@ -688,44 +689,58 @@ def parse_series_hues(text: str | None) -> dict[str, str]:
                 break
         if not hue:
             continue
-        cleaned = part
-        for _key, pattern in _HUE_WORDS:
-            cleaned = re.sub(pattern + r"\w*", " ", cleaned, flags=re.IGNORECASE)
-        cleaned = re.sub(
-            r"\b(?:ом|ым|ый|ая|ое|им|ую|ой|ею)\b",
-            " ",
-            cleaned,
+        named = re.search(
+            r"\bсери(?:я|ю|и|ей|ям|ями|ях)\s+([A-Za-zА-Яа-яЁё-]{3,})",
+            part,
             flags=re.IGNORECASE,
         )
-        words = [
-            w.casefold()
-            for w in re.findall(r"[A-Za-zА-Яа-яЁё]{3,}", cleaned)
-            if not _SERIES_STOP.match(w)
-        ]
-        if not words:
-            continue
         token = ""
-        # Prefer known metric stems anywhere in the clause (ignore «сравни области»).
-        for word in words:
-            for stem in _SERIES_STEMS:
-                if word.startswith(stem) or stem.startswith(word):
-                    token = stem
+        if named:
+            token = named.group(1).casefold().replace("ё", "е")
+            explicit.add(token)
+        else:
+            cleaned = part
+            for _key, pattern in _HUE_WORDS:
+                cleaned = re.sub(pattern + r"\w*", " ", cleaned, flags=re.IGNORECASE)
+            cleaned = re.sub(
+                r"\b(?:ом|ым|ый|ая|ое|им|ую|ой|ею)\b",
+                " ",
+                cleaned,
+                flags=re.IGNORECASE,
+            )
+            words = [
+                w.casefold()
+                for w in re.findall(r"[A-Za-zА-Яа-яЁё]{3,}", cleaned)
+                if not _SERIES_STOP.match(w)
+            ]
+            if not words:
+                continue
+            # Prefer known metric stems anywhere in the clause (ignore «сравни области»).
+            for word in words:
+                for stem in _SERIES_STEMS:
+                    if word.startswith(stem) or stem.startswith(word):
+                        token = stem
+                        break
+                if token:
                     break
-            if token:
-                break
-        if not token:
-            token = words[-1]  # word nearest the color adjective
-            for stem in _SERIES_STEMS:
-                if token.startswith(stem) or stem.startswith(token):
-                    token = stem
-                    break
-        out[token] = hue
+            if not token:
+                token = words[-1]  # word nearest the color adjective
+                for stem in _SERIES_STEMS:
+                    if token.startswith(stem) or stem.startswith(token):
+                        token = stem
+                        break
+        if token:
+            out[token] = hue
     if not out:
         return {}
     # Whole-chart color lines often leave a stray verb/type word — drop those.
+    # «серию Январь» keeps the legend name even when it is not факт/план.
     if len(out) == 1 and not had_dlya:
         only = next(iter(out))
-        if not any(only.startswith(stem) or stem.startswith(only) for stem in _SERIES_STEMS):
+        known = only in explicit or any(
+            only.startswith(stem) or stem.startswith(only) for stem in _SERIES_STEMS
+        )
+        if not known:
             return {}
     return out
 

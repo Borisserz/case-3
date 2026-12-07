@@ -2707,18 +2707,16 @@ def _warnings(meta: dict[str, Any], *, max_images: int) -> list[str]:
     lines: list[str] = []
     for cid in meta.get("charts_planned") or []:
         slot = media.get(cid)
-        if isinstance(slot, dict) and slot.get("ok"):
-            continue
-        lines.append(f"График {cid} не собрался")
+        if isinstance(slot, dict) and slot.get("ok") is False:
+            lines.append(f"График {cid} не собрался")
     if max_images > 0:
         for fid in meta.get("figures_planned") or []:
             slot = media.get(fid)
-            if isinstance(slot, dict) and slot.get("ok"):
-                continue
-            lines.append(f"Рисунок {fid} не собрался")
+            if isinstance(slot, dict) and slot.get("ok") is False:
+                lines.append(f"Рисунок {fid} не собрался")
     if lines:
         log.info("media soft-failed: %s", ", ".join(lines))
-    return []
+    return lines
 
 
 def datetime_stamp() -> str:
