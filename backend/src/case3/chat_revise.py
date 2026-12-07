@@ -1836,21 +1836,59 @@ def _history(out_dir: Path, *, undo: bool) -> str:
 
 
 def _recolor_deck(run_id: str, out_dir: Path, pack: str) -> str:
-    from case3.api_slides import _kick_slides_thread, try_claim_slides_start
-    from case3.chat_act import PACK_LABELS
+    """Apply a deck theme pack to the existing IR — no full LLM slides job.
 
-    logs = out_dir.parent.parent / "logs" / run_id
-    claimed, _meta = try_claim_slides_start(
-        run_id,
-        out_dir=out_dir,
-        logs_dir=logs if logs.is_dir() else None,
-        theme_pack=pack,
-        kick_source="chat",
-    )
+    Text/structure of slides stay; PPTX/PNG rematerialize from the patched IR
+    (same path as retitle / slide_text).
+    """
+    from fastapi import HTTPException
+
+    from case3.api_slides import _enqueue_deck_rebuild, _load_deck_for_patch
+    from case3.chat_act import PACK_LABELS
+    from case3.deck_theme import normalize_pack_id, resolve_deck_theme
+    from case3.run_meta import update_meta
+
     label = PACK_LABELS.get(pack, pack)
-    if not claimed:
-        return f"Презентация уже собирается. Стиль {label} применю, когда она освободится."
-    _kick_slides_thread(run_id)
+    try:
+        base, ir_path = _load_deck_for_patch(run_id, out_dir)
+    except HTTPException as exc:
+        detail = str(exc.detail or "")
+        if "already running" in detail:
+            return f"Презентация ещё собирается. Стиль {label} применю, когда она освободится."
+        if "deck IR not found" in detail:
+            return "Презентации в этом чате ещё нет. Напиши «сделай презентацию», если её собрать."
+        if "not ok" in detail:
+            return "Эта сборка не дошла до конца, стиль не меняю."
+        return detail or "Не смог открыть презентацию."
+    pack_id = normalize_pack_id(pack)
+    tokens = resolve_deck_theme(pack_id)
+    patched = dict(base)
+    patched["theme_id"] = tokens.pack_id
+    patched["style"] = tokens.as_dict()
+    logs = out_dir.parent.parent / "logs" / run_id
+
+    def _note_pack(meta: dict[str, Any]) -> None:
+        meta["slides_theme_pack"] = tokens.pack_id
+        prev = meta.get("slides_style") if isinstance(meta.get("slides_style"), dict) else {}
+        style = dict(prev)
+        style["theme_pack"] = tokens.pack_id
+        meta["slides_style"] = style
+
+    try:
+        update_meta(out_dir, _note_pack, logs_dir=logs if logs.is_dir() else None)
+    except OSError as exc:
+        return f"Стиль не сменил: {exc}"
+    try:
+        _enqueue_deck_rebuild(
+            run_id,
+            out_dir,
+            ir_path,
+            patched,
+            undo_kind="slides_recolor",
+            undo_target=tokens.pack_id,
+        )
+    except HTTPException as exc:
+        return str(exc.detail or exc)
     return f"Перекрашиваю презентацию в {label}. Текст слайдов тот же."
 
 
