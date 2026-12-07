@@ -1828,6 +1828,117 @@ button:disabled {
   margin-bottom: 0.15rem;
 }
 
+.liber-sidebar-release {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6rem;
+  width: 100%;
+  margin: 0.15rem 0 0.2rem;
+  padding: 0.38rem 0.7rem 0.42rem;
+  border: none;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--muted-2);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.liber-sidebar-release .liber-side-label {
+  font-size: 0.72rem;
+  font-weight: 550;
+  letter-spacing: 0.01em;
+  color: var(--muted);
+}
+
+.liber-sidebar-release-ver {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  color: var(--primary);
+}
+
+.liber-sidebar-release-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--primary);
+  flex-shrink: 0;
+  animation: release-dot-in 1.8s var(--ease-out) 1 both;
+}
+
+.liber-sidebar-release-new {
+  font-family: var(--mono);
+  font-size: 0.58rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--primary);
+}
+
+@keyframes release-dot-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.35);
+  }
+  22% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  48% {
+    opacity: 0.3;
+    transform: scale(0.8);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .liber-sidebar-release-dot {
+    animation: none;
+  }
+}
+
+.liber-sidebar-release:hover {
+  background: color-mix(in srgb, var(--secondary) 42%, transparent);
+  color: var(--ink);
+}
+
+.liber-sidebar-release:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.liber-sidebar.is-collapsed .liber-sidebar-release {
+  position: relative;
+  justify-content: center;
+  width: var(--side-ico);
+  height: var(--side-ico);
+  margin-inline: auto;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  background: color-mix(in srgb, #fff 55%, transparent);
+}
+
+.liber-sidebar.is-collapsed .liber-sidebar-release-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+
+.liber-sidebar.is-collapsed .liber-sidebar-release .liber-side-label,
+.liber-sidebar.is-collapsed .liber-sidebar-release-new {
+  display: none;
+}
+
 .liber-sidebar-foot-label {
   margin: 0;
   font-size: 0.62rem;

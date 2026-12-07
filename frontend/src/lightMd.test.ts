@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  markdownBlockKey,
   renderLightMd,
   renderLightMdBlocks,
   spaceAnswer,
@@ -46,6 +47,19 @@ test("renderLightMdBlocks splits top-level blocks and keeps code fences intact",
   assert.match(blocks[1], /^<p class="src-p">/);
   assert.match(blocks[2], /^<pre class="src-code">/);
   assert.match(blocks[3], /^<ul class="src-ul">/);
+});
+
+test("a table stays its own block while the sentence after it is still streaming", () => {
+  const md = "Ввод.\n| A | B |\n| --- | --- |\n| 1 | 2 |\nИтог растёт";
+  const blocks = renderLightMdBlocks(md);
+  assert.equal(blocks.length, 3);
+  assert.match(blocks[0], /Ввод/);
+  assert.match(blocks[1], /^<div class="msg-table-wrap">/);
+  assert.doesNotMatch(blocks[1], /Итог/);
+  assert.match(blocks[2], /Итог растёт/);
+  const grown = renderLightMdBlocks(`${md} дальше`);
+  assert.equal(markdownBlockKey(blocks[1], 0), markdownBlockKey(grown[1], 0));
+  assert.notEqual(markdownBlockKey(blocks[2], 0), markdownBlockKey(grown[2], 0));
 });
 
 test("a table row without a closing pipe still joins the table", () => {

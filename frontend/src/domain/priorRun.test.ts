@@ -317,6 +317,77 @@ test("a past report or deck can be opened from its run id", () => {
   );
 });
 
+test("a reopened text chat keeps the latest run for the next message", () => {
+  let n = 0;
+  const lines = messagesFromMemory(
+    [
+      {
+        run_id: "run_a",
+        output_mode: "chat",
+        chat_prompt: "сколько касса",
+        chat_summary: "Касса 12.",
+      },
+      {
+        run_id: "run_b",
+        output_mode: "chat",
+        chat_prompt: "а вчера",
+        chat_summary: "Вчера было 9.",
+        dialogue: [{ user: "уточни", assistant: "Имелась в виду касса за вчера." }],
+      },
+    ],
+    () => `id${(n += 1)}`,
+  );
+  const msgs = lines.map((line) =>
+    line.role === "bot"
+      ? { role: "bot" as const, result: restoredBotResult(line, new Map(), "run_b") }
+      : { role: "user" as const },
+  );
+  assert.equal(priorRunIdFromMessages(msgs), "run_b");
+  const last = msgs.at(-1);
+  assert.equal(last?.role, "bot");
+  assert.equal(messageHasArtifact(last && "result" in last ? last.result : undefined), false);
+});
+
+test("a later chat answer stays the chain head after a report is reopened", () => {
+  const statuses = new Map<string, import("./liberTypes").RunResult>([
+    [
+      "run_rep",
+      {
+        run_id: "run_rep",
+        status: "ok",
+        output_mode: "report",
+        downloads: { pdf: "/api/runs/run_rep/files/source.pdf" },
+        charts_ok: 0,
+        figures_ok: 0,
+        charts_planned: [],
+        figures_planned: [],
+        warnings: [],
+        preview: { title: "Отчёт", blocks: [{ type: "paragraph", text: "Текст" }] },
+      },
+    ],
+  ]);
+  const report = restoredBotResult(
+    { runId: "run_rep", outputMode: "report" },
+    statuses,
+    "run_chat",
+  );
+  const chat = restoredBotResult(
+    { runId: "run_chat", outputMode: "chat" },
+    statuses,
+    "run_chat",
+  );
+  assert.equal(
+    priorRunIdFromMessages([
+      { role: "bot", result: report },
+      { role: "user" },
+      { role: "bot", result: chat },
+    ]),
+    "run_chat",
+  );
+  assert.equal(messageHasArtifact(chat), false);
+  assert.equal(report?.downloads.pdf, "/api/runs/run_rep/files/source.pdf");
+});
+
 test("messagesFromMemory restores attached documents on user turns", () => {
   let n = 0;
   const lines = messagesFromMemory(

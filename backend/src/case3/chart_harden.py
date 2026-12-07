@@ -776,15 +776,23 @@ def _ensure_line_point_size(html: str) -> str:
     return out
 
 def _colorize_hbar_categories(html: str, palette_id: str = "atelier") -> str:
-    """Single-series hbar: one accent per category bar (not one flat wash)."""
+    """Single-series bars: one accent per column, not one flat dark fill.
+
+    A scalar color, or an array that repeats the same hex, paints every
+    column alike. Atelier's first color is dark green, so the whole chart
+    looked like one green block.
+    """
     out = html or ""
     if _count_datasets(out) > 1:
-        return out
-    if re.search(r"backgroundColor\s*:\s*\[", out, flags=re.I):
         return out
     n = _count_labels(out)
     if n < 2:
         return out
+    existing = re.search(r"backgroundColor\s*:\s*\[([^\]]*)\]", out, flags=re.I)
+    if existing:
+        found = {c.upper() for c in re.findall(r"#[0-9A-Fa-f]{6}", existing.group(1))}
+        if len(found) >= 2:
+            return out
     from case3.chart_style import _PALETTES
 
     pid = normalize_palette_id(palette_id)
@@ -795,12 +803,20 @@ def _colorize_hbar_categories(html: str, palette_id: str = "atelier") -> str:
     colors_list = [ladder[i % len(ladder)] for i in range(n)]
     colors = ",".join(f"'{c}'" for c in colors_list)
     out = re.sub(
-        r"backgroundColor\s*:\s*'[^']+'",
+        r"backgroundColor\s*:\s*(?:\[[^\]]*\]|'[^']+'|\"[^\"]+\")",
         f"backgroundColor:[{colors}]",
         out,
         count=1,
         flags=re.I,
     )
+    if "backgroundColor:[" not in out.replace(" ", ""):
+        out = re.sub(
+            r"(datasets\s*:\s*\[\s*\{)",
+            rf"\1backgroundColor:[{colors}],",
+            out,
+            count=1,
+            flags=re.I,
+        )
     out = re.sub(r"borderWidth\s*:\s*\d+\s*,?", "", out, count=1, flags=re.I)
     out = re.sub(r"borderColor\s*:\s*'[^']+'\s*,?", "", out, count=1, flags=re.I)
     return out
@@ -1191,6 +1207,8 @@ def harden_chart_html(
         out = _ensure_hbar_y_ticks(out)
     elif want in {"bar", "grouped_bar", "stacked_bar"} and out:
         out = _solidify_pale_bar_fill(out)
+        if want == "bar":
+            out = _colorize_hbar_categories(out, palette_id)
         out = _relax_vertical_bar_labels(out)
         if want == "stacked_bar":
             out = _ensure_stack_segment_gaps(out)

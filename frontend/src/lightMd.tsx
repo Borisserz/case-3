@@ -170,6 +170,25 @@ function highlightQueryHtml(html: string, query: string): string {
     .join("");
 }
 
+const TABLE_BLOCK_RE =
+  /(<div class="msg-table-wrap"><table[\s\S]*?<\/table><\/div>)/;
+
+/** Table blocks keep a stable key while rows or the sentence after them change. */
+export function markdownBlockKey(html: string, tableOrdinal: number): string {
+  if (html.startsWith('<div class="msg-table-wrap">')) return `t${tableOrdinal}`;
+  return `h${hashStr(html)}`;
+}
+
+function classifyChunkPart(part: string): string {
+  const trimmed = part.trim();
+  if (!trimmed) return "";
+  if (trimmed.startsWith('<div class="msg-table-wrap">')) return trimmed;
+  const codeMatch = trimmed.match(/^@@CODEBLOCK(\d+)@@$/);
+  if (codeMatch) return trimmed;
+  if (/^<(h[2-4]|ul|pre)/.test(trimmed)) return trimmed;
+  return `<p class="src-p">${trimmed.replace(/\n/g, "<br/>")}</p>`;
+}
+
 export function renderLightMdBlocks(raw: string, query = ""): string[] {
   let s = escapeHtml(spaceAnswer(raw));
   const codePlaceholders: string[] = [];
@@ -191,31 +210,29 @@ export function renderLightMdBlocks(raw: string, query = ""): string[] {
 
   const blocks = s
     .split(/\n{2,}/)
-    .map((chunk) => {
+    .flatMap((chunk) => {
       const trimmed = chunk.trim();
-      if (!trimmed) return "";
+      if (!trimmed) return [];
       const codeMatch = trimmed.match(/^@@CODEBLOCK(\d+)@@$/);
       if (codeMatch) {
-        return codePlaceholders[Number(codeMatch[1])] || "";
+        return [codePlaceholders[Number(codeMatch[1])] || ""];
       }
-      if (/^<(h[2-4]|ul|pre|table|div\s+class="msg-table-wrap")/.test(trimmed)) {
-        return chunk;
+      if (!chunk.includes('<div class="msg-table-wrap">')) {
+        if (/^<(h[2-4]|ul|pre)/.test(trimmed)) return [chunk];
+        return [`<p class="src-p">${chunk.replace(/\n/g, "<br/>")}</p>`];
       }
-      if (chunk.includes('<div class="msg-table-wrap">')) {
-        return chunk
-          .split(/(<div class="msg-table-wrap"><table[\s\S]*?<\/table><\/div>)/)
-          .map((part) => {
-            if (part.startsWith('<div class="msg-table-wrap">')) return part;
-            const partTrimmed = part.trim();
-            if (!partTrimmed) return "";
-            if (/^<(h[2-4]|ul|pre)/.test(partTrimmed)) return part;
-            return `<p class="src-p">${part.replace(/\n/g, "<br/>")}</p>`;
-          })
-          .join("");
-      }
-      return `<p class="src-p">${chunk.replace(/\n/g, "<br/>")}</p>`;
-    })
-    .filter(Boolean);
+      // A table glued to the sentence before or after it must be its own node.
+      // One shared node is rebuilt on every streamed character and the grid flashes.
+      return chunk
+        .split(TABLE_BLOCK_RE)
+        .map((part) => {
+          const piece = classifyChunkPart(part);
+          const placeholder = piece.match(/^@@CODEBLOCK(\d+)@@$/);
+          if (placeholder) return codePlaceholders[Number(placeholder[1])] || "";
+          return piece;
+        })
+        .filter(Boolean);
+    });
 
   if (!query.trim()) return blocks;
   return blocks.map((b) => highlightQueryHtml(b, query));
@@ -249,12 +266,19 @@ export function MsgMarkdown({
     <div
       className={`msg-body msg-md${streaming ? " is-streaming" : ""}${className ? ` ${className}` : ""}`}
     >
-      {blocks.map((html) => (
-        // Content-based key so existing paragraph DOM nodes survive when a new
-        // table block is inserted between them during streaming. Without this,
-        // index-only keys cause React to re-mount shifted blocks → layout jump.
-        <MdBlock key={`h${hashStr(html)}`} html={html} />
-      ))}
+      {(() => {
+        let tableOrdinal = 0;
+        return blocks.map((html) => {
+          const isTable = html.startsWith('<div class="msg-table-wrap">');
+          const key = markdownBlockKey(html, isTable ? tableOrdinal++ : 0);
+          return (
+            // Paragraphs keep a content key so a table inserted between them
+            // does not remount the prose. The table itself keeps an ordinal key
+            // so growing rows replace inner HTML instead of tearing the grid down.
+            <MdBlock key={key} html={html} />
+          );
+        });
+      })()}
     </div>
   );
 }

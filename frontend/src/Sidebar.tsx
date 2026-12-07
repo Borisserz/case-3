@@ -2,6 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useConfirm } from "./ConfirmModal";
+import { ReleaseSheet } from "./ReleaseSheet";
+import { RELEASE_VERSION } from "./domain/releaseNotes";
+import {
+  markReleaseSeen,
+  readReleaseSeen,
+  releaseIsUnseen,
+} from "./domain/releaseSeen";
 import {
   IconChevron,
   IconFolder,
@@ -421,6 +428,13 @@ export function Sidebar({
 }: Props) {
   const [creating, setCreating] = useState(false);
   const [folderName, setFolderName] = useState("");
+  const [releaseOpen, setReleaseOpen] = useState(false);
+  const [releaseUnseen, setReleaseUnseen] = useState(() =>
+    releaseIsUnseen(
+      readReleaseSeen(typeof localStorage === "undefined" ? null : localStorage),
+      RELEASE_VERSION,
+    ),
+  );
   const historyScrollRef = useRef<HTMLDivElement | null>(null);
 
   // Short lists that do not overflow still need paging — fill until scroll appears.
@@ -691,8 +705,42 @@ export function Sidebar({
           <IconSettings size={17} />
           <span className="liber-side-label">Настройки</span>
         </button>
+        <button
+          type="button"
+          className={
+            releaseUnseen
+              ? "liber-sidebar-release is-unseen"
+              : "liber-sidebar-release"
+          }
+          onClick={() => {
+            markReleaseSeen(
+              typeof localStorage === "undefined" ? null : localStorage,
+              RELEASE_VERSION,
+            );
+            setReleaseUnseen(false);
+            setReleaseOpen(true);
+          }}
+          title="Что нового"
+          aria-label={
+            releaseUnseen
+              ? `Inspectra ${RELEASE_VERSION}, есть что нового`
+              : `Inspectra ${RELEASE_VERSION}, что нового`
+          }
+        >
+          <span className="liber-side-label">Inspectra</span>
+          <span className="liber-sidebar-release-ver">
+            {releaseUnseen ? (
+              <span className="liber-sidebar-release-dot" aria-hidden />
+            ) : null}
+            {releaseUnseen ? (
+              <span className="liber-sidebar-release-new">новое</span>
+            ) : null}
+            {RELEASE_VERSION}
+          </span>
+        </button>
         <span className="liber-sidebar-foot-dot" aria-hidden />
       </div>
+      <ReleaseSheet open={releaseOpen} onClose={() => setReleaseOpen(false)} />
     </aside>
   );
 }

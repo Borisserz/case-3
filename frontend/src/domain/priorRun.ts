@@ -147,8 +147,8 @@ export function messagesFromMemory(
           id: id(),
           role: "bot",
           text: assistant,
-          runId: notePreviews.length ? turnRunId : undefined,
-          outputMode: notePreviews.length ? "chat" : undefined,
+          runId: turnRunId,
+          outputMode: turnRunId ? "chat" : undefined,
           previews: notePreviews.length ? notePreviews : undefined,
         });
       }
@@ -261,7 +261,22 @@ export function restoredBotResult(
       previews: line.previews?.length ? line.previews : loaded.previews,
     };
   }
-  return historyResult(line, fallbackRunId);
+  const shown = historyResult(line, fallbackRunId);
+  if (shown) return shown;
+  // Text answers have no file. The thread is still visible, and the next
+  // message continues it only when this bubble keeps the run id.
+  if (!runId || STORED_MODES.has(mode)) return undefined;
+  return {
+    run_id: runId,
+    status: "ok",
+    output_mode: mode || "chat",
+    downloads: {},
+    charts_ok: 0,
+    figures_ok: 0,
+    charts_planned: [],
+    figures_planned: [],
+    warnings: [],
+  };
 }
 
 export function priorRunIdFromMessages(

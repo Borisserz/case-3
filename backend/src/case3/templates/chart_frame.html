@@ -263,6 +263,34 @@
           return items;
         };
       })();
+      // Chart.js sizes the bottom legend for one line. Wrapped labels are
+      // string arrays, so the second line was drawn past the canvas edge.
+      Chart.register({
+        id: "case3LegendRoom",
+        beforeLayout(chart) {
+          const legend = chart.legend;
+          if (!legend || legend.__case3Room) return;
+          const orig = legend.fit.bind(legend);
+          legend.fit = function () {
+            orig();
+            const items = legend.legendItems || [];
+            let maxLines = 1;
+            for (const item of items) {
+              if (Array.isArray(item.text)) {
+                maxLines = Math.max(maxLines, item.text.length);
+              }
+            }
+            if (maxLines <= 1 || !legend.height) return;
+            const size = Number(legend.options?.labels?.font?.size) || 16;
+            const line = Math.ceil(size * 1.2);
+            const rows = Math.max(1, (legend.lineWidths || [0]).length);
+            // Extra line height, plus a few pixels so the last line is not
+            // flush with the canvas edge (that shaves the letters).
+            legend.height += rows * (maxLines - 1) * line + 8;
+          };
+          legend.__case3Room = true;
+        },
+      });
       Chart.defaults.plugins.tooltip.enabled = true;
       Chart.defaults.plugins.tooltip.backgroundColor = "rgba(26,52,48,0.92)";
       Chart.defaults.plugins.tooltip.padding = 12;
