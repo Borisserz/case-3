@@ -2,6 +2,16 @@
 
 import { memo } from "react";
 
+/** Fast non-crypto hash for React keys — avoids index-only keys that cause layout jumps. */
+function hashStr(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = (h * 16777619) >>> 0;
+  }
+  return h;
+}
+
 export function escapeHtml(s: string): string {
   return s
     .replace(/&/g, "&amp;")
@@ -104,6 +114,14 @@ export function stabilizeStreamingMd(raw: string): string {
     }
     if (isTableRow(last) && !isTableSep(last) && !isTableSep(prev) && !isTableRow(prev)) {
       lines.pop();
+      continue;
+    }
+    // Hide a complete header row that doesn't yet have a separator below it —
+    // otherwise renderTables will flip it from a <p> to a <table> as soon as
+    // the separator arrives, causing a block-count change and a layout jump.
+    if (isTableSep(last) && lines.length >= 2 && isTableRow(lines[lines.length - 2])) {
+      // sep present but no data row yet — hide header + sep
+      lines.splice(lines.length - 2, 2);
       continue;
     }
     break;
@@ -231,8 +249,11 @@ export function MsgMarkdown({
     <div
       className={`msg-body msg-md${streaming ? " is-streaming" : ""}${className ? ` ${className}` : ""}`}
     >
-      {blocks.map((html, idx) => (
-        <MdBlock key={idx} html={html} />
+      {blocks.map((html) => (
+        // Content-based key so existing paragraph DOM nodes survive when a new
+        // table block is inserted between them during streaming. Without this,
+        // index-only keys cause React to re-mount shifted blocks → layout jump.
+        <MdBlock key={`h${hashStr(html)}`} html={html} />
       ))}
     </div>
   );
