@@ -238,6 +238,31 @@
       Chart.defaults.plugins.legend.labels.padding = 20;
       Chart.defaults.plugins.legend.labels.font = { size: 16, weight: "500" };
       Chart.defaults.plugins.legend.labels.usePointStyle = true;
+      // Wrap long legend labels into two lines instead of truncating with "…".
+      // Chart.js 4 supports string[] as a label — each element is a new line.
+      // Capture the original generateLabels BEFORE we touch it, then patch once.
+      (function() {
+        const MAX_CHARS = 24;
+        const _origGenLabels = Chart.defaults.plugins.legend.labels.generateLabels;
+        function wrapText(text) {
+          if (typeof text !== "string" || text.length <= MAX_CHARS) return text;
+          const words = text.split(" ");
+          const lines = [];
+          let cur = "";
+          for (const w of words) {
+            if (!cur) { cur = w; continue; }
+            if ((cur + " " + w).length <= MAX_CHARS) { cur += " " + w; }
+            else { lines.push(cur); cur = w; }
+          }
+          if (cur) lines.push(cur);
+          return lines.length > 1 ? lines : text;
+        }
+        Chart.defaults.plugins.legend.labels.generateLabels = function(chart) {
+          const items = _origGenLabels ? _origGenLabels.call(this, chart) : [];
+          items.forEach(function(item) { item.text = wrapText(item.text); });
+          return items;
+        };
+      })();
       Chart.defaults.plugins.tooltip.enabled = true;
       Chart.defaults.plugins.tooltip.backgroundColor = "rgba(26,52,48,0.92)";
       Chart.defaults.plugins.tooltip.padding = 12;
