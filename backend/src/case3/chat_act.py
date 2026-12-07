@@ -12,7 +12,11 @@ from dataclasses import dataclass
 from case3.turn_route import resolve_turn
 
 _UNDO = re.compile(r"\b(отмени|отменить)\b", re.IGNORECASE)
-_REDO = re.compile(r"верни правку|повтори правку", re.IGNORECASE)
+_REDO = re.compile(
+    r"верни(?:те)?\s+правку|повтори(?:те)?\s+правку|"
+    r"^верни(?:те)?(?:\s+(?:как\s+было|назад))?[.!?\s]*$",
+    re.IGNORECASE,
+)
 _RECOLOR = re.compile(
     r"перекрась|перекрасить|измени цвет|поменяй цвет|смени цвет|смени стиль|смени тему|другой цвет",
     re.IGNORECASE,
@@ -111,7 +115,8 @@ _AGAIN = re.compile(r"^(?:ещё|еще|снова)\b", re.IGNORECASE)
 _BARE_AGAIN = re.compile(r"^(?:ещё|еще|снова)[.!?\s]*$", re.IGNORECASE)
 _BRIEF_ONLY = re.compile(
     r"^(?:еще\s+|чуть\s+|немного\s+)?"
-    r"(?:короче|точнее|не нравится|строже|построже|подробнее|проще|яснее|суше)[.!?\s]*$",
+    r"(?:короче|покороче|точнее|не нравится|строже|построже|подробнее|проще|яснее|суше)"
+    r"[.!?\s]*$",
     re.IGNORECASE,
 )
 _POLITE_LEAD = re.compile(
@@ -940,9 +945,9 @@ def parse_section_add(text: str | None) -> tuple[str, str] | None:
 
 
 def parse_caption(text: str | None) -> tuple[str, str] | None:
-    """«Подпись рисунка fig_01: …» → (id or '', caption)."""
+    """«Подпись рисунка fig_01: …» / «подпиши рисунок: …» → (id or '', caption)."""
     raw = _norm(text or "").strip()
-    if not re.search(r"подпис", raw, re.IGNORECASE):
+    if not re.search(r"подпис\w*|подпиши", raw, re.IGNORECASE):
         return None
     if not re.search(r"рисун|фото|фигур|график", raw, re.IGNORECASE):
         return None
@@ -954,6 +959,42 @@ def parse_caption(text: str | None) -> tuple[str, str] | None:
     if not caption:
         return None
     return (found.group(1) if found else ""), caption
+
+
+def parse_typo_section(text: str | None) -> str | None:
+    """«исправь опечатку во Введении» → section name. None when not a typo fix."""
+    raw = _norm(text or "").strip()
+    if not re.search(r"опечатк", raw, re.IGNORECASE):
+        return None
+    if not re.search(r"исправ|поправ|убери\s+опечат", raw, re.IGNORECASE):
+        return None
+    named = re.search(
+        r"опечатк\w*.{0,24}?(?:в|во)\s+раздел\w*\s+[«\"]?([A-Za-zА-Яа-яЁё0-9][^«»\"\n,.]{1,40})",
+        raw,
+        re.IGNORECASE,
+    )
+    if not named:
+        named = re.search(
+            r"опечатк\w*.{0,24}?(?:в|во)\s+[«\"]?([A-Za-zА-Яа-яЁё-]{4,40})",
+            raw,
+            re.IGNORECASE,
+        )
+    if named:
+        name = _clean_name(named.group(1))
+        if name and name.casefold() not in {
+            "опечатке",
+            "опечатку",
+            "тексте",
+            "отчете",
+            "отчёте",
+            "документе",
+        }:
+            return name
+    known = _KNOWN_SECTION.search(raw)
+    if known:
+        word = known.group(1)
+        return word[:1].upper() + word[1:]
+    return ""
 
 
 _PHOTO_NOUN = r"(?:фото|фотк\w*|картинк\w*|иллюстрац\w*|изображен\w*)"
@@ -1328,7 +1369,7 @@ def parse_photo_edit(text: str | None) -> tuple[str, str] | None:
     are a new picture, not an edit.
     """
     raw = _norm(text or "").strip()
-    if re.search(r"подпис", raw, re.IGNORECASE):
+    if re.search(r"подпис\w*|подпиши", raw, re.IGNORECASE):
         return None
     if _document_not_photo(raw) or creates_new_picture(raw):
         return None
@@ -1652,10 +1693,10 @@ def _short_chart_type_reply(text: str | None) -> str:
 
 
 def parse_title(text: str | None) -> str:
-    """«Поменяй заголовок на Гомель» → Гомель. Empty when no new title."""
+    """«Поменяй заголовок на Гомель» / «сделай заголовок отчёта X» → title."""
     raw = _norm(text or "")
     match = re.search(
-        r"(?:поменя(?:й|ть)|смени(?:ть)?|измени(?:ть)?|переимен\w*)\s+заголовок"
+        r"(?:поменя(?:й|ть)|смени(?:ть)?|измени(?:ть)?|переимен\w*|сделай(?:те)?|поставь)\s+заголовок"
         r"(?:\s+(?:презентац\w*|резентац\w*|презу|преза|отч[её]т\w*|документ\w*|слайд\w*(?:\s+\d{1,2})?|\d{1,2}\s+слайд\w*|"
         r"(?:перв|втор|трет|четверт|пят|шест|седьм|восьм|девят|десят)\w*\s+слайд\w*))?"
         r"(?:\s+(?:на|в))?\s*[:—–-]?\s*(.+)",
@@ -1760,15 +1801,16 @@ def _clarify(
     has_report: bool,
     has_diagram: bool,
     last_section: str,
+    has_chart: bool = False,
 ) -> str:
     bits: list[str] = []
     if last_section and has_report:
         bits.append(f"продолжить раздел «{last_section}»")
     elif has_report:
-        bits.append("назвать раздел")
+        bits.append("назвать раздел, например «переделай введение»")
     if has_deck:
         bits.append("назвать слайд, например «измени первый слайд»")
-    if has_report or has_deck:
+    if has_chart:
         bits.append("назвать цвет графиков")
     if has_deck or has_report or has_diagram:
         bits.append("написать «отмени», чтобы вернуть прошлый вид")
@@ -1863,6 +1905,13 @@ _NEW_CHART_ARTIFACT = re.compile(
 def explicit_new_artifact(raw: str) -> bool:
     """True when the user explicitly asks to build a separate artifact."""
     text = raw or ""
+    # «сделай заголовок отчёта X» is retitle of the open file, not a new report.
+    if re.search(r"заголовок", text, re.IGNORECASE) and re.search(
+        r"сделай(?:те)?|поставь|поменя(?:й|ть)|смени(?:ть)?|измени(?:ть)?|переимен\w*",
+        text,
+        re.IGNORECASE,
+    ):
+        return False
     return bool(_NEW_BUILD_ARTIFACT.search(text) or _NEW_CHART_ARTIFACT.search(text))
 
 
@@ -2091,6 +2140,7 @@ def resolve_act(
                     has_report=has_report,
                     has_diagram=has_diagram,
                     last_section=remembered,
+                    has_chart=has_chart,
                 ),
             )
         return ChatAct(
@@ -2101,6 +2151,7 @@ def resolve_act(
                 has_report=has_report,
                 has_diagram=has_diagram,
                 last_section=remembered,
+                has_chart=has_chart,
             ),
         )
     if (
@@ -2474,6 +2525,22 @@ def resolve_act(
     if chart_style is not None:
         return chart_style
 
+    typo_section = parse_typo_section(raw) if not question and has_report else None
+    if typo_section is not None:
+        if not typo_section:
+            return ChatAct(
+                kind="revise",
+                op="ask",
+                say="В каком разделе опечатка? Например «исправь опечатку во Введении».",
+            )
+        return ChatAct(
+            kind="revise",
+            op="rewrite",
+            section=typo_section,
+            brief="prettier",
+            say=f"Исправлю опечатки в «{typo_section}». Новых чисел не добавлю.",
+        )
+
     if (
         not question
         and not _named_chart_edit(raw, has_chart=has_chart)
@@ -2507,6 +2574,7 @@ def resolve_act(
             )
         )
         and not (has_deck and re.search(r"слайд", raw, re.IGNORECASE))
+        and parse_typo_section(raw) is None
     ):
         if not has_report:
             if re.search(r"отч[её]т|раздел|абзац", raw, re.IGNORECASE):
@@ -2594,7 +2662,7 @@ def resolve_act(
         )
 
     if not question and re.search(r"заголовок", raw, re.IGNORECASE) and re.search(
-        r"поменяй|смени|измени|переименуй", raw, re.IGNORECASE
+        r"поменяй|смени|измени|переименуй|сделай|поставь", raw, re.IGNORECASE
     ):
         if not (has_report or has_deck):
             return ChatAct(
@@ -2966,6 +3034,7 @@ def resolve_act(
                 has_report=has_report,
                 has_diagram=has_diagram,
                 last_section=remembered,
+                has_chart=has_chart,
             ),
         )
 
