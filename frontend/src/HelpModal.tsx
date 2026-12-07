@@ -37,11 +37,6 @@ export function HelpModal({ open, onClose }: Props) {
 
   if (!open) return null;
 
-  const jumpTo = (id: string) => {
-    const el = bodyRef.current?.querySelector(`#help-sec-${id}`);
-    el?.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
-
   return (
     <div
       ref={dialogRef}
@@ -70,19 +65,6 @@ export function HelpModal({ open, onClose }: Props) {
             ×
           </button>
         </header>
-
-        <nav className="help-modal-toc" aria-label="Разделы справки">
-          {HELP_GUIDE_SECTIONS.map((sec) => (
-            <button
-              key={sec.id}
-              type="button"
-              className="help-modal-toc-btn"
-              onClick={() => jumpTo(sec.id)}
-            >
-              {sec.title}
-            </button>
-          ))}
-        </nav>
 
         <div ref={bodyRef} className="help-modal-body">
           {HELP_GUIDE_SECTIONS.map((sec) => (

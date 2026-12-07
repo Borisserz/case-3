@@ -543,37 +543,6 @@
   color: var(--ink-2);
 }
 
-.help-modal-toc {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  padding: 0.65rem 1.15rem;
-  border-bottom: 1px solid color-mix(in srgb, var(--rule) 85%, transparent);
-  background: color-mix(in srgb, var(--paper) 35%, var(--sheet));
-}
-
-.help-modal-toc-btn {
-  border: 1px solid color-mix(in srgb, var(--primary) 22%, var(--border));
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--secondary) 70%, var(--sheet));
-  color: var(--primary);
-  font: inherit;
-  font-size: 0.72rem;
-  font-weight: 600;
-  padding: 0.28rem 0.65rem;
-  cursor: pointer;
-  transition:
-    background var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out);
-}
-
-.help-modal-toc-btn:hover {
-  background: var(--secondary-hover);
-  border-color: color-mix(in srgb, var(--primary) 42%, var(--border));
-  color: var(--primary-hover);
-}
-
 .help-modal-body {
   overflow: auto;
   padding: 0.85rem 1.15rem 1rem;
