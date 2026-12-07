@@ -888,17 +888,24 @@ def paragraph_at(text: str | None) -> tuple[int, str]:
 
 
 def parse_paragraph_add(text: str | None) -> tuple[str, str] | None:
-    """«Добавь абзац во введение: …» → (section, user text)."""
+    """«Добавь абзац во введение: …» / «в раздел Выводы: …» → (section, user text)."""
     raw = _norm(text or "").strip()
     if not re.search(r"добав", raw, re.IGNORECASE) or not re.search(r"абзац", raw, re.IGNORECASE):
         return None
     if re.search(r"слайд", raw, re.IGNORECASE):
         return None
+    # Prefer «в раздел NAME:» so «раздел» is not taken as the section name.
     match = re.search(
-        r"(?:в|во)\s+([A-Za-zА-Яа-яЁё-]{4,}).{0,40}?[:—–-]\s*(.{8,})",
+        r"(?:в|во)\s+раздел\w*\s+[«\"]?([A-Za-zА-Яа-яЁё0-9][^:«»\"\n]{1,40}?)[»\"]?\s*[:—–-]\s*(.{8,})",
         raw,
         re.IGNORECASE | re.DOTALL,
     )
+    if not match:
+        match = re.search(
+            r"(?:в|во)\s+([A-Za-zА-Яа-яЁё-]{4,}).{0,40}?[:—–-]\s*(.{8,})",
+            raw,
+            re.IGNORECASE | re.DOTALL,
+        )
     if not match:
         return None
     name = _clean_name(match.group(1))
@@ -912,6 +919,11 @@ def parse_section_add(text: str | None) -> tuple[str, str] | None:
     """«Добавь раздел Выводы: …» → (name, user text)."""
     raw = _norm(text or "").strip()
     if not re.search(r"добав", raw, re.IGNORECASE) or not re.search(r"раздел", raw, re.IGNORECASE):
+        return None
+    # «добавь абзац в раздел …» is a paragraph insert, not a new heading.
+    # Only look at the command head — the body may say «абзац» as content.
+    head = re.split(r"[:—–-]", raw, maxsplit=1)[0]
+    if re.search(r"абзац", head, re.IGNORECASE):
         return None
     match = re.search(
         r"раздел\w*\s+[«\"]?([A-Za-zА-Яа-яЁё0-9][^:«»\"\n]{1,40}?)[»\"]?\s*[:—–-]\s*(.{8,})",
@@ -1401,12 +1413,34 @@ def parse_prose_delete(text: str | None) -> tuple[str, int, str, str] | None:
         return None
     ordinal, _para_name = paragraph_at(raw)
     section = ""
+    # «в разделе Введение» / «раздела Введение» — name comes AFTER the case form.
     named = re.search(
-        r"абзац\w*(?:\s+\d{1,2})?\s+(?:(?:в|во|раздела|разделе)\s+)?([A-Za-zА-Яа-яЁё-]{4,})",
+        r"(?:в|во)\s+раздел\w*\s+[«\"]?([A-Za-zА-Яа-яЁё0-9][^«»\"\n,.]{1,40})",
         raw,
         re.IGNORECASE,
     )
-    if named and named.group(1).casefold() not in {"про", "этот", "эту", "этого"}:
+    if not named:
+        named = re.search(
+            r"раздел[аеу]\s+[«\"]?([A-Za-zА-Яа-яЁё0-9][^«»\"\n,.]{1,40})",
+            raw,
+            re.IGNORECASE,
+        )
+    if not named:
+        named = re.search(
+            r"абзац\w*(?:\s+\d{1,2})?\s+(?:(?:в|во)\s+)?([A-Za-zА-Яа-яЁё-]{4,})",
+            raw,
+            re.IGNORECASE,
+        )
+    if named and named.group(1).casefold() not in {
+        "про",
+        "этот",
+        "эту",
+        "этого",
+        "раздел",
+        "раздела",
+        "разделе",
+        "разделу",
+    }:
         section = _clean_name(named.group(1))
     if not section:
         known = _KNOWN_SECTION.search(raw)

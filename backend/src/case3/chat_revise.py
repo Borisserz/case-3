@@ -1896,11 +1896,7 @@ def _rewrite(out_dir: Path, text: str, act: Any) -> str:
             user_text=text,
         )
         if not body:
-            return (
-                f"Не стал менять «{name}». "
-                "Если в раздел нужно новое число, напиши его, например «в кассе 40». "
-                "Без этого оставлю текст как есть."
-            )
+            return _rewrite_refused(name)
     try:
         edit_paragraph_in_run(out_dir, index, text=body, formats={"pdf", "docx"})
     except ParagraphEditError as exc:
@@ -1916,6 +1912,17 @@ def _rewrite(out_dir: Path, text: str, act: Any) -> str:
             f"{_pdf_note(out_dir)}"
         )
     return f"Переписал раздел «{name}» по документам. Новых чисел нет.{_pdf_note(out_dir)}"
+
+
+def _rewrite_refused(name: str) -> str:
+    """Empty draft: model failed, repeated the old text, or invented numbers."""
+    return (
+        f"Не стал менять «{name}». "
+        "Черновик не подошёл: модель не ответила, повторила старый текст "
+        "или добавила чужие числа. "
+        "Если нужно новое число, напиши его, например «в кассе 40». "
+        f"Или свой текст: «перепиши раздел {name}: …»."
+    )
 
 
 def _replace_section_prose(
@@ -1999,11 +2006,7 @@ def _rewrite_section(
             continue
         edits.append((index, body, current))
     if not edits:
-        return (
-            f"Не стал менять «{name}». "
-            "Если в раздел нужно новое число, напиши его, например «в кассе 40». "
-            "Без этого оставлю текст как есть."
-        )
+        return _rewrite_refused(name)
     try:
         capture_before_edit(out_dir, kind="paragraph", target=name)
     except UndoError as exc:
@@ -2112,9 +2115,26 @@ def _titles_match(name: str, title: str) -> bool:
 
 def _matched_title(titles: list[str], name: str) -> str:
     hits = [title for title in titles if _titles_match(name, title)]
-    if len(hits) != 1:
+    if not hits:
         return ""
-    return hits[0]
+    # Duplicate identical headings (bad add_section) still resolve to that name.
+    unique = list(dict.fromkeys(hits))
+    if len(unique) != 1:
+        return ""
+    return unique[0]
+
+
+def _first_heading_hit(titles: list[str], name: str) -> int | None:
+    """Index of the first matching heading. Prefers the original when duplicated."""
+    hits = [i for i, title in enumerate(titles) if _titles_match(name, title)]
+    if not hits:
+        return None
+    first = titles[hits[0]]
+    if all(_titles_match(first, titles[i]) for i in hits):
+        return hits[0]
+    if len(hits) == 1:
+        return hits[0]
+    return None
 
 
 def _paragraphs_under(tex: str, name: str) -> list[int] | None:
@@ -2122,12 +2142,12 @@ def _paragraphs_under(tex: str, name: str) -> list[int] | None:
     from case3.tex_preview import find_heading_spans, find_paragraph_spans
 
     titles = _heading_titles(tex)
-    hits = [i for i, title in enumerate(titles) if _titles_match(name, title)]
-    if len(hits) != 1:
+    hit = _first_heading_hit(titles, name)
+    if hit is None:
         return None
     headings = find_heading_spans(tex)
-    start = headings[hits[0]][1]
-    end = headings[hits[0] + 1][0] if hits[0] + 1 < len(headings) else len(tex)
+    start = headings[hit][1]
+    end = headings[hit + 1][0] if hit + 1 < len(headings) else len(tex)
     found: list[int] = []
     for index, (p0, _p1) in enumerate(find_paragraph_spans(tex), start=1):
         if start <= p0 < end:
@@ -2533,6 +2553,13 @@ def _add_section(out_dir: Path, name: str, text: str) -> str:
         body = serialize_paragraph_tex(text)
     except (OSError, ParagraphEditError) as exc:
         return str(exc)
+    # Never invent a second heading with the same name — append a paragraph instead.
+    existing = _matched_title(_heading_titles(tex), name)
+    if existing:
+        say = _add_paragraph(out_dir, existing, text)
+        if say.startswith("Добавил абзац"):
+            return f"Раздел «{existing}» уже был — добавил абзац."
+        return say
     block = "\\section{" + escape_tex_text(name) + "}\n\n" + body + "\n"
     if r"\end{document}" in tex:
         at = tex.rfind(r"\end{document}")
@@ -2917,7 +2944,7 @@ def _paragraph_index_to_delete(
         if under is None:
             titles = _heading_titles(tex)
             shown = ", ".join(titles[:8]) if titles else "разделов не вижу"
-            return f"Раздела «{section}» нет одного. Есть: {shown}."
+            return f"Раздела «{section}» нет. Есть: {shown}."
         pool = under
     else:
         pool = list(range(1, len(spans) + 1))
@@ -3003,11 +3030,13 @@ def _delete_section(out_dir: Path, name: str) -> str:
     for start, end in headings:
         chunk = tex[start:end]
         levels.append(2 if chunk.startswith("\\subsection") else 1)
-    hits = [i for i, title in enumerate(titles) if _titles_match(name, title)]
-    if len(hits) != 1 or len(headings) != len(titles):
+    if len(headings) != len(titles):
         shown = ", ".join(titles[:8]) if titles else "разделов не вижу"
         return f"Раздела «{name}» нет одного. Есть: {shown}."
-    index = hits[0]
+    index = _first_heading_hit(titles, name)
+    if index is None:
+        shown = ", ".join(titles[:8]) if titles else "разделов не вижу"
+        return f"Раздела «{name}» нет. Есть: {shown}."
     start = headings[index][0]
     level = levels[index]
     end = len(tex)
