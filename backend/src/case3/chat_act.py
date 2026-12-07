@@ -699,6 +699,68 @@ def parse_cell_replace(text: str | None) -> tuple[int, str, str] | None:
     return _slot_index(raw, "таблиц"), swapped[0], swapped[1]
 
 
+_NUM_TOKEN = r"[0-9]+(?:[.,][0-9]+)?%?"
+
+
+def parse_number_replace(text: str | None) -> tuple[str, str, str] | None:
+    """«в разделе Введение замени 10 на 12» → (section, old, new).
+
+    Table cell swaps stay on ``parse_cell_replace``. None when not a prose number swap.
+    """
+    raw = _norm(text or "").strip()
+    if not raw or re.search(r"таблиц", raw, re.IGNORECASE):
+        return None
+    match = re.search(
+        r"(?:замени(?:ть)?|смени(?:ть)?|поменя(?:й|ть)|исправ(?:ь|ить))\s+"
+        r"(?:число\s+)?(" + _NUM_TOKEN + r")\s+на\s+(" + _NUM_TOKEN + r")",
+        raw,
+        re.IGNORECASE,
+    )
+    if not match:
+        return None
+    old, new = match.group(1), match.group(2)
+    if old == new:
+        return None
+    # Do not use section_target — it swallows «Введение замени 10…» as one name.
+    section = ""
+    for chunk in (raw[: match.start()], raw[match.end() :]):
+        named = re.search(
+            r"(?:раздел\w*|абзац\w*|глав\w*)\s+[«\"]?"
+            r"([A-Za-zА-Яа-яЁё0-9][A-Za-zА-Яа-яЁё0-9\s-]{0,40})",
+            chunk,
+            re.IGNORECASE,
+        )
+        if named:
+            section = _clean_name(named.group(1))
+            if section:
+                break
+    if not section:
+        known = _KNOWN_SECTION.search(raw)
+        if known:
+            word = known.group(1)
+            section = word[:1].upper() + word[1:]
+    if not section:
+        return "", old, new
+    return section, old, new
+
+
+def parse_table_delete(text: str | None) -> int | None:
+    """Delete whole table. Slot: 0 = only/ask, -1 = last, N = numbered. None if not.
+
+    Row deletes («убери строку») stay on ``parse_row_delete``.
+    """
+    raw = _norm(text or "").strip()
+    if not re.search(r"таблиц", raw, re.IGNORECASE):
+        return None
+    if not re.search(r"убери|удали|убрать|удалить", raw, re.IGNORECASE):
+        return None
+    if re.search(r"строк", raw, re.IGNORECASE):
+        return None
+    if re.search(r"последн", raw, re.IGNORECASE):
+        return -1
+    return _slot_index(raw, "таблиц")
+
+
 def parse_row_add(text: str | None) -> tuple[int, tuple[str, ...]] | None:
     """«В таблице добавь строку: Гомель; 12» → (slot, cells)."""
     raw = _norm(text or "").strip()
@@ -2168,13 +2230,14 @@ def resolve_act(
             say=f"Перепишу раздел «{remembered}» по документам. Новых чисел не добавлю.",
         )
 
-    if not question and remembered and has_report and _BRIEF_ONLY.match(raw):
+    if not question and has_report and _BRIEF_ONLY.match(raw):
+        target = remembered or "Введение"
         return ChatAct(
             kind="revise",
             op="rewrite",
-            section=remembered,
+            section=target,
             brief=_brief_for(raw),
-            say=f"Перепишу раздел «{remembered}» по документам. Новых чисел не добавлю.",
+            say=f"Перепишу раздел «{target}» по документам. Новых чисел не добавлю.",
         )
 
     if not question:
@@ -2436,6 +2499,40 @@ def resolve_act(
                 slot=added_item[0],
                 title=added_item[1],
                 say=f"Добавляю в список пункт «{added_item[1]}».",
+            )
+        deleted_table = parse_table_delete(raw)
+        if deleted_table is not None:
+            if not has_report:
+                return ChatAct(kind="talk", say="Отчёта в этом чате ещё нет, таблицу убрать некуда.")
+            place = (
+                "последнюю таблицу"
+                if deleted_table < 0
+                else (f"таблицу {deleted_table}" if deleted_table else "таблицу")
+            )
+            return ChatAct(
+                kind="revise",
+                op="delete_table",
+                slot=deleted_table,
+                say=f"Убираю {place}.",
+            )
+        number_swap = parse_number_replace(raw)
+        if number_swap is not None:
+            if not has_report:
+                return ChatAct(kind="talk", say="Отчёта в этом чате ещё нет, число менять негде.")
+            section, old, new = number_swap
+            if not section:
+                return ChatAct(
+                    kind="revise",
+                    op="ask",
+                    say="В каком разделе заменить число? Например «в разделе Введение замени 10 на 12».",
+                )
+            return ChatAct(
+                kind="revise",
+                op="replace_number",
+                section=section,
+                title=old,
+                brief=new,
+                say=f"В «{section}» меняю {old} на {new}.",
             )
         if re.search(r"таблиц", raw, re.IGNORECASE) and re.search(
             r"поправь|измени|замени", raw, re.IGNORECASE

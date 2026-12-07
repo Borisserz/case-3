@@ -159,10 +159,12 @@ def _surface(act: Any) -> str:
         "rename_heading",
         "replace_cell",
         "replace_item",
+        "replace_number",
         "add_item",
         "delete_item",
         "add_row",
         "delete_row",
+        "delete_table",
         "add_paragraph",
         "add_section",
         "caption",
@@ -584,9 +586,11 @@ def try_chat_revise(
         "rename_heading",
         "replace_cell",
         "replace_item",
+        "replace_number",
         "add_item",
         "add_row",
         "delete_row",
+        "delete_table",
         "delete_item",
         "add_paragraph",
         "add_section",
@@ -654,9 +658,11 @@ def try_chat_revise(
             "rename_heading",
             "replace_cell",
             "replace_item",
+            "replace_number",
             "add_item",
             "add_row",
             "delete_row",
+            "delete_table",
             "delete_item",
             "add_paragraph",
             "add_section",
@@ -810,12 +816,16 @@ def try_chat_revise(
         say = _delete_table_row(work_dir, act.slot, act.section) or say
     elif act.op == "replace_cell" and act.section and act.title:
         say = _replace_cell(work_dir, act.slot, act.section, act.title) or say
+    elif act.op == "replace_number" and act.section and act.title and act.brief:
+        say = _replace_number(work_dir, act.section, act.title, act.brief, text) or say
     elif act.op == "replace_item" and act.section and act.title:
         say = _replace_item(work_dir, act.slot, act.section, act.title) or say
     elif act.op == "add_item" and act.title:
         say = _add_item(work_dir, act.slot, act.title) or say
     elif act.op == "delete_item" and act.section:
         say = _delete_item(work_dir, act.slot, act.section) or say
+    elif act.op == "delete_table":
+        say = _delete_table(work_dir, int(act.slot or 0)) or say
     elif act.op == "add_paragraph" and act.section and act.title:
         say = _add_paragraph(work_dir, act.section, act.title) or say
     elif act.op == "add_section" and act.section and act.title:
@@ -2284,6 +2294,153 @@ def _replace_cell(out_dir: Path, slot: int, old: str, new: str) -> str:
     return f"В таблице {index} «{old}» теперь «{new}». PDF и DOCX тоже."
 
 
+def _source_text_for_facts(out_dir: Path) -> str:
+    for name in ("source.md", "source.txt", "input.md", "ocr.md"):
+        path = out_dir / name
+        if path.is_file():
+            try:
+                return path.read_text(encoding="utf-8")
+            except OSError:
+                continue
+    return ""
+
+
+def _replace_number(out_dir: Path, section: str, old: str, new: str, user_text: str) -> str:
+    """Swap one number in section prose. New value must pass fact_ground (Source ∪ utterance)."""
+    import re
+
+    from case3.chat_turn import number_norms
+    from case3.fact_ground import allowed_fact_norms
+    from case3.run_rebuild import rebuild_run_docs
+    from case3.run_undo import capture_before_edit
+    from case3.tex_preview import find_heading_spans
+
+    texs = sorted(out_dir.glob("*.tex"))
+    if not texs:
+        return "В этом чате нет текста отчёта, число менять негде."
+    tex_path = texs[0]
+    try:
+        tex = tex_path.read_text(encoding="utf-8")
+    except OSError:
+        return "Не смог прочитать отчёт."
+    titles = _heading_titles(tex)
+    hit = _first_heading_hit(titles, section)
+    if hit is None:
+        return f"Раздела «{section}» в отчёте нет."
+    name = titles[hit]
+    headings = find_heading_spans(tex)
+    start = headings[hit][1]
+    end = headings[hit + 1][0] if hit + 1 < len(headings) else len(tex)
+    body = tex[start:end]
+    pattern = re.compile(
+        r"(?<![0-9A-Za-z])" + re.escape(old) + r"(?![0-9A-Za-z])",
+    )
+    if not pattern.search(body):
+        return f"В «{name}» нет числа {old}."
+    source = _source_text_for_facts(out_dir)
+    allowed = allowed_fact_norms(source, user_text or f"{old} {new}")
+    new_norms = number_norms(new)
+    if new_norms and not (new_norms & allowed):
+        return (
+            f"Число {new} не из Source и не из этой реплики — не подставляю. "
+            "Напиши число из документа или из сообщения."
+        )
+    new_body = pattern.sub(new, body, count=1)
+    patched = tex[:start] + new_body + tex[end:]
+    try:
+        capture_before_edit(out_dir, kind="replace_number", target=name)
+    except Exception as exc:  # noqa: BLE001
+        return str(exc)
+    tex_path.write_text(patched, encoding="utf-8")
+    try:
+        rebuild_run_docs(out_dir, formats={"pdf", "docx"})
+    except Exception as exc:  # noqa: BLE001
+        tex_path.write_text(tex, encoding="utf-8")
+        return f"Число не сменил: {exc}"
+    return f"В «{name}» {old} → {new}. PDF и DOCX тоже."
+
+
+def _delete_table(out_dir: Path, slot: int) -> str:
+    from case3.run_rebuild import rebuild_run_docs
+    from case3.run_undo import capture_before_edit
+    from case3.table_edit import find_table_spans
+
+    texs = sorted(out_dir.glob("*.tex"))
+    if not texs:
+        return "В этом чате нет текста отчёта, таблицу убрать некуда."
+    tex_path = texs[0]
+    try:
+        tex = tex_path.read_text(encoding="utf-8")
+    except OSError:
+        return "Не смог прочитать отчёт."
+    spans = find_table_spans(tex)
+    if not spans:
+        return "В отчёте нет таблицы."
+    if slot < 0:
+        index = len(spans)
+    elif slot == 0:
+        if len(spans) == 1:
+            index = 1
+        else:
+            return (
+                f"Таблиц {len(spans)}. Напиши номер, например «убери таблицу 2», "
+                "или «убери последнюю таблицу»."
+            )
+    else:
+        index = slot
+    if index > len(spans):
+        return f"Таблицы {index} нет. Сейчас их {len(spans)}."
+    start, end = spans[index - 1]
+    patched = tex[:start].rstrip() + "\n\n" + tex[end:].lstrip()
+    try:
+        capture_before_edit(out_dir, kind="delete_table", target=str(index))
+    except Exception as exc:  # noqa: BLE001
+        return str(exc)
+    tex_path.write_text(patched, encoding="utf-8")
+    try:
+        rebuild_run_docs(out_dir, formats={"pdf", "docx"})
+    except Exception as exc:  # noqa: BLE001
+        tex_path.write_text(tex, encoding="utf-8")
+        return f"Таблицу не убрал: {exc}"
+    return f"Убрал таблицу {index}. PDF и DOCX тоже."
+
+
+def _collapse_duplicate_headings(tex: str, name: str) -> tuple[str, int]:
+    """Fold later duplicate sections into the first. Returns (tex, removed_count)."""
+    from case3.tex_preview import find_heading_spans
+
+    headings = find_heading_spans(tex)
+    titles = _heading_titles(tex)
+    hits = [i for i, title in enumerate(titles) if _titles_match(name, title)]
+    if len(hits) < 2:
+        return tex, 0
+    drop = set(hits[1:])
+    first = hits[0]
+    extras: list[str] = []
+    for hi in hits[1:]:
+        body_start = headings[hi][1]
+        body_end = headings[hi + 1][0] if hi + 1 < len(headings) else len(tex)
+        chunk = tex[body_start:body_end].strip()
+        if chunk:
+            extras.append(chunk)
+    out: list[str] = []
+    cursor = 0
+    for i, (start, _cmd_end) in enumerate(headings):
+        body_end = headings[i + 1][0] if i + 1 < len(headings) else len(tex)
+        out.append(tex[cursor:start])
+        if i in drop:
+            cursor = body_end
+            continue
+        if i == first and extras:
+            out.append(tex[start:body_end].rstrip())
+            out.append("\n\n" + "\n\n".join(extras) + "\n")
+        else:
+            out.append(tex[start:body_end])
+        cursor = body_end
+    out.append(tex[cursor:])
+    return "".join(out), len(hits) - 1
+
+
 def _table_choice(tables: list[dict[str, Any]], slot: int) -> tuple[int, str]:
     if not tables:
         return 0, "В отчёте нет таблицы."
@@ -2553,11 +2710,19 @@ def _add_section(out_dir: Path, name: str, text: str) -> str:
         body = serialize_paragraph_tex(text)
     except (OSError, ParagraphEditError) as exc:
         return str(exc)
-    # Never invent a second heading with the same name — append a paragraph instead.
+    # Collapse duplicate headings first, then append a paragraph instead of a twin section.
+    collapsed, removed = _collapse_duplicate_headings(tex, name)
+    if removed:
+        tex = collapsed
+        tex_path.write_text(tex, encoding="utf-8")
     existing = _matched_title(_heading_titles(tex), name)
     if existing:
         say = _add_paragraph(out_dir, existing, text)
         if say.startswith("Добавил абзац"):
+            if removed:
+                return (
+                    f"Слил {removed + 1} раздела «{existing}» в один и добавил абзац."
+                )
             return f"Раздел «{existing}» уже был — добавил абзац."
         return say
     block = "\\section{" + escape_tex_text(name) + "}\n\n" + body + "\n"
