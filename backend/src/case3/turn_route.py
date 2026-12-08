@@ -198,6 +198,16 @@ _PHOTO_LEAD = re.compile(
 )
 
 
+_ASK_ABOUT_PICTURE = re.compile(
+    r"(?:"
+    r"(?:что|чё|че)\b.{0,40}(?:фото|фотк|картин|изображен|снимк|кадр)"
+    r"|(?:опиши|расскажи|прочитай|посмотри|разбери|глянь|скажи)\b.{0,48}"
+    r"(?:фото|фотк|картин|изображен|снимк|кадр)"
+    r")",
+    re.IGNORECASE,
+)
+
+
 def asks_for_generated_photo(text: str | None) -> bool:
     """True when this turn wants a photo, not a chart."""
     from case3.image_opt_in import wants_generated_images
@@ -209,6 +219,9 @@ def asks_for_generated_photo(text: str | None) -> bool:
 
     if parse_photo_edit(raw) is not None:
         return False
+    # «что на картинке» is a question about a frame, not an order to draw one.
+    if _ASK_ABOUT_PICTURE.search(raw) and not creates_new_picture(raw):
+        return False
     if wants_generated_images(raw, ""):
         return True
     if not creates_new_picture(raw):
@@ -218,6 +231,16 @@ def asks_for_generated_photo(text: str | None) -> bool:
         raw,
         re.IGNORECASE,
     )
+
+
+def should_draw_new_photo(text: str | None, *, has_upload: bool = False) -> bool:
+    """Image API draw. An uploaded frame is for reading, unless a new picture is ordered."""
+    if has_upload:
+        from case3.chat_act import creates_new_picture
+
+        if not creates_new_picture(text):
+            return False
+    return asks_for_generated_photo(text)
 
 
 def photo_subject(text: str | None) -> str:

@@ -22,7 +22,7 @@ import {
 import { cancelIfStopPressed } from "../domain/stopRun";
 import { userIntentForRun } from "../domain/userIntent";
 import { modeToOutputMode, type LiberWorkMode } from "../domain/liberModes";
-import { asksForPhoto, photoLimitChip } from "../domain/photoChip";
+import { photoLimitChip, shouldWarnImageService } from "../domain/photoChip";
 import {
   appendBotThinking,
   asString,
@@ -218,7 +218,7 @@ async (override?: string, quiet?: { sourceText: string; outputMode: "chat"; titl
   const wantsPhotos =
     !hidden &&
     !forbidImages &&
-    asksForPhoto(chatTrim) &&
+    shouldWarnImageService(chatTrim, attachPhotos.length) &&
     modeToOutputMode(workMode) !== "diagram";
   if (wantsPhotos && health && !imageChip.ok) {
     setToast(

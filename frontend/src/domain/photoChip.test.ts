@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { photoLimitChip } from "./photoChip";
+import { photoLimitChip, shouldWarnImageService } from "./photoChip";
 
 describe("photo chip", () => {
   it("stays hidden when nobody asked for a photo", () => {
@@ -37,5 +37,11 @@ describe("photo chip", () => {
       }),
       "≤2 фото",
     );
+  });
+
+  it("does not warn about the image service when the user asks about an attachment", () => {
+    assert.equal(shouldWarnImageService("что на этой картинке?", 1), false);
+    assert.equal(shouldWarnImageService("что на фото?", 1), false);
+    assert.equal(shouldWarnImageService("сделай фото цеха", 0), true);
   });
 });

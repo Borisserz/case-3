@@ -1572,9 +1572,11 @@ def run_pipeline(
             clarifying_visual = _is_clarifying_visual_request(
                 turn_text, answer, kind="chart"
             ) or _is_clarifying_visual_request(turn_text, answer, kind="diagram")
-            from case3.turn_route import asks_for_generated_photo
+            from case3.turn_route import should_draw_new_photo
 
-            photo_request = asks_for_generated_photo(turn_text)
+            photo_request = should_draw_new_photo(
+                turn_text, has_upload=bool(user_figs)
+            )
             auto_chart = (
                 not explicit_chart
                 and not wants_diag

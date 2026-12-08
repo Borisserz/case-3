@@ -1589,7 +1589,11 @@ def photo_numbers_followup(message: str | None) -> bool:
         return True
     return bool(
         re.search(r"\bтам\b", msg, re.IGNORECASE)
-        and re.search(r"числ|график|диаграм", msg, re.IGNORECASE)
+        and re.search(
+            r"числ|график|диаграм|разрез|регион|област",
+            msg,
+            re.IGNORECASE,
+        )
     )
 
 
