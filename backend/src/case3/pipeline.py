@@ -1537,11 +1537,11 @@ def run_pipeline(
                 from case3.user_photos import user_photos_to_vision_images
 
                 vision_images = user_photos_to_vision_images(user_figs) or None
-            from case3.chat_turn import photo_numbers_followup, prior_photo_reading
+            from case3.chat_turn import prior_photo_reading, use_prior_photo_reading
 
             photo_reading = (
                 prior_photo_reading(root, prior)
-                if photo_numbers_followup(turn_text)
+                if use_prior_photo_reading(turn_text, grounded_source or enriched_source)
                 else ""
             )
             BUS.start(run_id)
@@ -1892,14 +1892,14 @@ def run_pipeline(
         if mode in {"report", "diagram", "presentation"}:
             from case3.chat_turn import (
                 build_photo_source,
-                photo_numbers_followup,
                 prior_photo_reading,
                 transcribe_photo_numbers,
+                use_prior_photo_reading,
             )
 
             followup = (
                 prior_photo_reading(root, prior)
-                if photo_numbers_followup(turn_text)
+                if use_prior_photo_reading(turn_text, source_raw)
                 else ""
             )
             transcript = ""

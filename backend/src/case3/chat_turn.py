@@ -1575,9 +1575,32 @@ def _user_stated_line(intent: str | None) -> str:
 
 _PHOTO_NUMBER_CUE = re.compile(
     r"(?:на\s+(?:фото|снимк\w*|картинк\w*|кадре)|по\s+фото|с\s+фото|"
-    r"по\s+ним\b|по\s+этим\b|(?:эти|те|тем|тех)\s+числ)",
+    r"по\s+ним\b|по\s+ней\b|по\s+этим\b|(?:эти|те|тем|тех)\s+числ|"
+    r"по\s+этой\s+таблиц\w*|по\s+таблиц\w*|этой\s+таблиц\w*|из\s+этой\s+таблиц\w*)",
     re.IGNORECASE,
 )
+
+
+def use_prior_photo_reading(message: str | None, source: str | None = "") -> bool:
+    """Load the last photo transcription for this chart ask.
+
+    «по этой таблице» always points at the photo. «по данным» does too when
+    the text source has no series of its own.
+    """
+    if photo_numbers_followup(message):
+        return True
+    msg = (message or "").strip()
+    if not re.search(r"по\s+данным\b", msg, re.IGNORECASE):
+        return False
+    from case3.turn_route import (
+        _has_chartable_table_or_series,
+        wants_chat_chart,
+        wants_chat_diagram,
+    )
+
+    if not (wants_chat_chart(msg) or wants_chat_diagram(msg)):
+        return False
+    return not _has_chartable_table_or_series(source or "")
 
 
 def photo_numbers_followup(message: str | None) -> bool:
@@ -2755,6 +2778,7 @@ def try_chat_answer(
     from case3.turn_route import wants_chat_chart, wants_chat_diagram
 
     is_visual_turn = wants_chat_chart(said) or wants_chat_diagram(said)
+    saw_photo = bool(images)
     prior_scenario = _asks_about_prior_scenario(said, intent)
     has_memory = any(
         marker in user
@@ -2768,14 +2792,18 @@ def try_chat_answer(
             "## Выбранные источники",
         )
     )
-    if said and has_memory and not landing:
-        if is_visual_turn and reading:
-            user += (
-                f"\n\nТЕКУЩИЙ ЗАПРОС (ответь строго на него): {said}\n"
+    if said and is_visual_turn and (reading or saw_photo) and not landing:
+        user += (
+            f"\n\nТЕКУЩИЙ ЗАПРОС (ответь строго на него): {said}\n"
+            + (
                 "Числа бери из блока «Чтение прикреплённого фото». "
-                "Это цифры с кадра пользователя, не условный расчёт прошлого хода."
+                if reading
+                else "Числа бери с прикреплённого фото. Выпиши их таблицей markdown. "
             )
-        elif is_visual_turn and not prior_scenario:
+            + "Это цифры с кадра пользователя. Не пиши, что данных нет."
+        )
+    elif said and has_memory and not landing:
+        if is_visual_turn and not prior_scenario:
             user += (
                 f"\n\nТЕКУЩИЙ ЗАПРОС (ответь строго на него): {said}\n"
                 "Разбери только исходные числа из блока «ТЕКСТ» для запрошенного разреза. "
@@ -2914,7 +2942,7 @@ def try_chat_answer(
     else:
         spoken = text or chat_fallback()
     spoken = _strip_fake_images(_hide_memory_marks(spoken))
-    if not _answering_choice(intent):
+    if not _answering_choice(intent) and not saw_photo:
         seal_source = f"{source}\n{reading}".strip() if reading else source
         spoken = seal_answer_numbers(spoken, seal_source, latest_user_line(intent))
     if landing:
