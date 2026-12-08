@@ -389,7 +389,7 @@ _HUE_WORDS: tuple[tuple[str, str], ...] = (
     ("yellow", r"ж[её]лт"),
     ("pink", r"розов"),
     ("red", r"(?<![а-яё])красн"),
-    ("blue", r"голуб|\bсин(?:ий|яя|ее|ие|им|его|юю|еньк)"),
+    ("blue", r"голуб|\bсин(?:ий|яя|ее|ие|им|ему|его|юю|ей|ею|еньк)"),
     ("gray", r"сер(?:ый|ая|ое|ые|ого|ым)|ч[её]рн(?:ый|ая|ое|ые|ого|ым)"),
 )
 HUE_SAY = {
@@ -420,23 +420,25 @@ def hue_prompt_line(text: str | None) -> str:
     ramp = _HUE_RAMPS.get(hue or "")
     if not hue or not ramp:
         return ""
-    hexes = ", ".join(ramp)
+    ink = ramp[0]
     return (
         f"ЦВЕТ: пользователь просит {HUE_SAY[hue]}. "
-        f"В каждом dataset задай backgroundColor массивом этих hex по числу категорий: {hexes}. "
+        f"В каждом dataset задай один solid hex backgroundColor:'{ink}' "
+        f"(или массив из одного и того же '{ink}' по числу категорий). "
+        "Не радугой и не оттенками — один цвет на все столбцы. "
         "Не используй синий цвет Chart.js по умолчанию. "
         "Если есть текущий график и просят только цвет — подписи, числа и type не меняй."
     )
 
 
 def paint_hue_on_html(html: str, hue: str) -> str:
-    """Force a named hue onto Chart.js series. Injects color when the model left the default."""
+    """Force one solid named hue onto every bar (not a multi-shade ramp)."""
     ramp = _HUE_RAMPS.get((hue or "").strip().lower())
     if not ramp or not (html or "").strip():
         return html
     n = _count_chart_labels(html) or 1
-    colors = ",".join(f"'{ramp[i % len(ramp)]}'" for i in range(max(n, 1)))
     ink = ramp[0]
+    colors = ",".join(f"'{ink}'" for _ in range(max(n, 1)))
     out = html
     if re.search(r"backgroundColor\s*:\s*\[", out, flags=re.I):
         out = re.sub(
@@ -520,10 +522,23 @@ def _category_name_hits(label: str, query: str) -> bool:
 
 _CATEGORY_STOP = re.compile(
     r"^(?:для|сделай|сделать|создай|создать|измени|изменить|покрась|перекрась|"
-    r"покрасить|перекрасить|поменяй|поменять|цвет|цвета|цветом|"
+    r"покрасить|перекрасить|поменяй|поменять|доработай|доработать|"
+    r"отредактируй|отредактировать|отредактир\w*|поправь|поправить|исправь|исправить|"
+    r"цвет|цвета|цветом|цветах|цвете|"
     r"график\w*|столбц\w*|столб\w*|серия|серию|категори\w*|диаграмм\w*|легенд\w*|"
     r"кругов\w*|линейн\w*|пончик\w*|"
-    r"на|в|из|и|а|как|или|тоже|ещё|еще|пожалуйста|этот|эта|это|эту)$",
+    # Scene nouns belong to photo edits, not bar labels.
+    r"фото\w*|картинк\w*|изображен\w*|машин\w*|цех\w*|люд\w*|"
+    # «все / весь / там / ему» = whole surface / filler, not a bar name.
+    r"все|весь|вся|всеми|всех|всё|там|"
+    # Chart ordinals («второй график»), not bar labels.
+    r"перв\w*|втор\w*|трет\w*|четверт\w*|пят\w*|"
+    # «другой / новый график» — rebuild cue, not a bar named «другой».
+    r"другой|другая|другое|другие|другим|другого|другому|другую|"
+    r"новый|новая|новое|новые|новым|нового|новому|новую|"
+    r"дополнительн\w*|иной|иная|иное|иные|"
+    r"ему|ее|её|этот|эта|это|эту|его|их|"
+    r"на|в|из|и|а|как|или|тоже|ещё|еще|пожалуйста)$",
     re.IGNORECASE,
 )
 
@@ -916,6 +931,46 @@ def asks_for_softer_fill(text: str | None) -> bool:
     if _NOT_SOFT.search(raw) or not _SOFT_FILL.search(raw):
         return False
     return not _SOFT_AND_TYPE.search(raw)
+
+
+_DIVERSE_COLORS = re.compile(
+    r"разн(?:ым|ыми|ые|ой|ое)?\s+цвет|"
+    r"различн\w*\s+цвет|"
+    r"разноцвет|"
+    r"кажд\w+\s+(?:своим\s+)?цвет|"
+    r"разные\s+цвет|"
+    r"всем\s+(?:сегмент|столбц|категор)\w*\s+разн",
+    re.IGNORECASE,
+)
+
+
+def asks_for_diverse_colors(text: str | None) -> bool:
+    """«разным цветом», «разными цветами» — restore multi-hue category colors."""
+    raw = (text or "").replace("ё", "е").replace("Ё", "Е").strip()
+    if not raw:
+        return False
+    if re.search(r"\b(?:фото|фотк\w*|картинк\w*|изображен\w*)\b", raw, re.IGNORECASE):
+        return False
+    return bool(_DIVERSE_COLORS.search(raw))
+
+
+_STYLE_NEEDS_LLM = re.compile(
+    r"толщ|подпис|легенд|шрифт|сетк|заголов|прозрач|мягч|бледн|"
+    r"уже\b|шире|выше|ниже|крупн|мелк|жирн|наклон|без\s+сетк",
+    re.IGNORECASE,
+)
+
+
+def style_notes_named_hue(text: str | None) -> str:
+    """Hue key when «как изменить» is only a color; empty → LLM free-form restyle."""
+    raw = (text or "").replace("ё", "е").replace("Ё", "Е").strip()
+    if not raw or _STYLE_NEEDS_LLM.search(raw):
+        return ""
+    if parse_series_hues(raw) or parse_category_hues(raw):
+        return ""
+    if asks_for_diverse_colors(raw):
+        return ""
+    return hue_from_text(raw)
 
 
 def _fade_color_token(token: str, alpha: float) -> str:

@@ -33,7 +33,7 @@ from case3.user_photos import (
 log = logging.getLogger("case3.pipeline")
 
 _CHAT_CHART_FALSE_NEGATIVE = re.compile(
-    r"^\s*График не собрался\.\s*",
+    r"^\s*(?:График не собрался|Не удалось нарисовать график)\.\s*",
     re.IGNORECASE,
 )
 
@@ -1126,6 +1126,7 @@ _BARE_VISUAL_EDIT_CUE = re.compile(
 _CONCRETE_VISUAL_SPEC = re.compile(
     r"(?:столбч|лине[йя]|кругов|кольц|пончик|радар|точеч|площад|горизонт|"
     r"bar|line|pie|doughnut|radar|scatter|"
+    r"(?:три|двух|два|две|оба)\s+график|график\w*\s+(?:три|два|две|оба|\d)|"
     r"цвет|палитр|оранжев|син|голуб|зел[её]н|красн|сер[ыо]|ч[её]рн|ж[её]лт|т[её]мн|светл|ocean|sunset|mono|editorial|atelier|"
     r"подпис|заголов|легенд|ось|оси|топ[-\s]?\d|убер|добав|удал|остав|отсортир|по\s+возраст|по\s+убыван|"
     r"вертикал|горизонтал|слева\s+направо|сверху\s+вниз|по\s+(?:регион|област|месяц|квартал|год)|в\s+(?:процент|дол|тыс|млн)|\d)",
@@ -1619,16 +1620,26 @@ def run_pipeline(
                     or (
                         re.search(r"график\w+", turn_text or "", re.IGNORECASE)
                         and re.search(
-                            r"график[иаов]|оба|две|двух|несколько",
+                            r"график[иаов]|оба|две|двух|\bдва\b|три|трех|трёх|"
+                            r"\b3\b|несколько",
                             turn_text or "",
                             re.IGNORECASE,
                         )
                     )
                 )
+                from case3.chat_act import asks_fresh_chat_chart, requested_chat_chart_count
+
+                want_n = requested_chat_chart_count(turn_text)
                 chart_cap = eff_charts_budget if explicit_chart else 1
-                if affirms_both_charts(turn_text):
-                    chart_cap = max(chart_cap, 2)
-                chart_aim = min(2, chart_cap) if plural_or_both and chart_cap >= 2 else None
+                # «графика два/три» / «оба» — enough slots (not a single auto chart).
+                if plural_or_both or affirms_both_charts(turn_text) or want_n >= 2:
+                    chart_cap = max(chart_cap, min(max(want_n, 2), eff_charts_budget or 3))
+                if want_n >= 2:
+                    chart_aim = min(want_n, chart_cap)
+                elif plural_or_both and chart_cap >= 2:
+                    chart_aim = min(2, chart_cap)
+                else:
+                    chart_aim = None
                 # Prefer numbers the chat answer already tabulated (PDF OCR often misses them).
                 from case3.chat_turn import chart_source_with_photo
 
@@ -1637,6 +1648,14 @@ def run_pipeline(
                     prior_reading=photo_reading,
                     answer=answer or "",
                     saw_photo=bool(vision_images),
+                    context_block=context_block or "",
+                )
+
+                # Fresh / «ещё N / два других» must not feed the open chart into LLM edit.
+                chart_prev = (
+                    None
+                    if asks_fresh_chat_chart(turn_text) or want_n >= 2
+                    else prev_chart
                 )
                 charts_list, media_status = generate_chat_charts(
                     chart_source,
@@ -1646,7 +1665,7 @@ def run_pipeline(
                     figs_dir=out / "figures",
                     charts_dir=work / "charts",
                     extra_context=answer,
-                    previous_chart=prev_chart,
+                    previous_chart=chart_prev,
                     context_block=context_block,
                     aim_count=chart_aim,
                 )
@@ -1657,10 +1676,12 @@ def run_pipeline(
                     for key, slot in media_status.items()
                 )
                 if explicit_chart and not chart_drawn:
-                    # Drop false «я построил/построю…» so chat does not claim a PNG that never rendered.
+                    # Drop false «я построил / вот график…» so chat does not claim a PNG that never rendered.
                     cleaned = answer or ""
                     for pattern in (
                         r"(?im)^.*\b(?:я\s+)?(?:построил|построю|собрал|соберу|сформировал|сформирую)\b.*$",
+                        r"(?im)^.*\bвот\b.{0,40}\bграфик\w*.*$",
+                        r"(?im)^.*столбчат\w*\s+график\w*.*$",
                         r"(?im)^.*что (?:показывает|будет на) график.*$",
                         r"(?im)^график (?:отображает|покажет).*$",
                         r"(?im)^графики сформированы в png.*$",
@@ -1668,11 +1689,12 @@ def run_pipeline(
                     ):
                         cleaned = re.sub(pattern, "", cleaned)
                     answer = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
-                    if "не собрал" not in answer.casefold():
+                    if "не собрал" not in answer.casefold() and "не удалось нарисовать" not in answer.casefold():
                         answer = (
                             answer.rstrip()
-                            + "\n\nГрафик не собрался — в чате нет PNG. "
-                            "Уточни пример или числа из Source."
+                            + "\n\nНе удалось нарисовать график по этим данным. "
+                            "Проверь, что в таблице есть числа для сравнения, "
+                            "или уточни разрез (например «по форме собственности»)."
                         )
             elif (
                 route_chart
@@ -1687,10 +1709,11 @@ def run_pipeline(
                 from case3.chat_turn import chart_source_with_photo
 
                 diag_source = chart_source_with_photo(
-                    grounded_source,
+                    enriched_source or grounded_source,
                     prior_reading=photo_reading,
                     answer=answer or "",
                     saw_photo=bool(vision_images),
+                    context_block=context_block or "",
                 )
                 diagrams, diagram_status = generate_chat_diagram(
                     diag_source,
@@ -1897,9 +1920,13 @@ def run_pipeline(
                 use_prior_photo_reading,
             )
 
+            # Thin Source after a chat table (composer Отчёт/Преза) still needs
+            # the prior OCR / markdown grid — same gate as chat charts.
             followup = (
                 prior_photo_reading(root, prior)
-                if use_prior_photo_reading(turn_text, source_raw)
+                if use_prior_photo_reading(
+                    turn_text, source_raw, allow_thin_artifact=True
+                )
                 else ""
             )
             transcript = ""
@@ -2043,6 +2070,7 @@ def run_pipeline(
                     palette_id=str(meta.get("chart_palette") or "atelier"),
                     figs_dir=work / "figures",
                     charts_dir=work / "charts",
+                    context_block=build_gcp_block or "",
                 )
             if diagrams_budget > 0 and not dry_run:
                 try:

@@ -790,8 +790,12 @@ def _colorize_hbar_categories(html: str, palette_id: str = "atelier") -> str:
         return out
     existing = re.search(r"backgroundColor\s*:\s*\[([^\]]*)\]", out, flags=re.I)
     if existing:
-        found = {c.upper() for c in re.findall(r"#[0-9A-Fa-f]{6}", existing.group(1))}
+        colors_in = re.findall(r"#[0-9A-Fa-f]{6}", existing.group(1))
+        found = {c.upper() for c in colors_in}
         if len(found) >= 2:
+            return out
+        # Same hex on every label = intentional solid hue («все красным»), not a flat bug.
+        if len(found) == 1 and len(colors_in) >= n:
             return out
     from case3.chart_style import _PALETTES
 

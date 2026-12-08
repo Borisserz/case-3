@@ -183,11 +183,14 @@ describe("liberRunHelpers", () => {
     assert.equal(placeholder.includes("Построил"), true);
     assert.equal(placeholder.includes("молоко"), true);
     const chatMiss = hideAssemblyGaps(
-      "Сравниваю продажи по регионам. График наглядно демонстрирует снижение.\n\nГрафик не собрался — в чате нет PNG. Уточни пример или числа из Source.",
+      "Сравниваю продажи по регионам. График наглядно демонстрирует снижение.\n\nНе удалось нарисовать график по этим данным. Проверь, что в таблице есть числа для сравнения.",
     );
-    assert.match(chatMiss, /График не собрался/);
-    assert.match(chatMiss, /в чате нет PNG/);
+    assert.match(chatMiss, /Не удалось нарисовать график/);
     assert.match(chatMiss, /Сравниваю продажи/);
+    const legacyMiss = hideAssemblyGaps(
+      "Сравниваю продажи.\n\nГрафик не собрался — в чате нет PNG. Уточни пример или числа из Source.",
+    );
+    assert.match(legacyMiss, /График не собрался|Не удалось нарисовать/);
   });
 
   it("softMediaFailToast is suppressed for executive presentation mode", () => {

@@ -666,7 +666,25 @@ def _label_column(rows: list[list[str]]) -> int | None:
         score = (uniq, -col)
         if best is None or score > best:
             best = score
-    return -best[1] if best is not None else None
+    if best is not None:
+        return -best[1]
+    # All-numeric category codes (группы 320601…) when sibling cols are measures.
+    if width < 2:
+        return None
+    has_measure = False
+    for col in range(1, width):
+        cells = [row[col].strip() if col < len(row) else "" for row in rows]
+        filled = [cell for cell in cells if cell]
+        if len(filled) >= 2 and all(_cell_decimal(cell) is not None for cell in filled):
+            has_measure = True
+            break
+    if not has_measure:
+        return None
+    first = [row[0].strip() if row else "" for row in rows]
+    filled_first = [cell for cell in first if cell]
+    if len(filled_first) < 2 or len(set(filled_first)) < 2:
+        return None
+    return 0
 
 
 def _measure_column(
@@ -725,9 +743,21 @@ def table_chart_series(markdown: str, focus: str = "") -> dict | None:
         spec = _series_from_rows(title, rows, focus_words)
         if spec is None:
             continue
-        score = len(spec["labels"]) * 10 + len(spec["datasets"])
+        n_lab = len(spec["labels"])
+        n_ds = len(spec["datasets"])
+        # Prefer compact multi-series slices over long ID/name dumps.
+        score = min(n_lab, 12) * 10 + n_ds * 25
         if title == "Таблица PDF":
             score += 100
+        # Chat answer often tabulates the exact cut the user just asked for.
+        if "числа из ответа" in (title or "").casefold():
+            score += 200
+        # Dataset label that is itself a raw number ⇒ headerless junk column.
+        if any(
+            _cell_decimal(str(ds.get("label") or "")) is not None
+            for ds in spec["datasets"]
+        ):
+            score -= 500
         if score > best_score:
             best = spec
             best_score = score
@@ -827,6 +857,34 @@ def _aggregate_sparse_groups(
     return points
 
 
+def _chart_header_body(rows: list[list[str]]) -> tuple[list[str], list[list[str]]]:
+    """Skip Excel sheet-title / blank preamble until a real column header.
+
+    XLSX ingest often emits:
+      | База данных (вариант 6) |  |  |
+      |  |  |  |
+      | Шифр | Форма | Прибыль |
+      | П01 | частная | 150 |
+    Taking ``rows[0]`` as the header leaves every metric column unnamed and
+    ``table_chart_series`` returns None → chat shows «график не собрался».
+    """
+    if not rows:
+        return [], []
+    start = 0
+    while start < len(rows):
+        filled = [cell.strip() for cell in rows[start] if cell and str(cell).strip()]
+        if len(filled) <= 1:
+            start += 1
+            continue
+        textish = sum(1 for cell in filled if _cell_decimal(cell) is None)
+        if textish >= 2:
+            break
+        start += 1
+    if start >= len(rows) - 1:
+        return list(rows[0]), [list(row) for row in rows[1:]]
+    return list(rows[start]), [list(row) for row in rows[start + 1 :]]
+
+
 def _series_from_rows(
     title: str,
     rows: list[list[str]],
@@ -834,20 +892,25 @@ def _series_from_rows(
 ) -> dict | None:
     if len(rows) < 2:
         return None
-    header, body = rows[0], rows[1:]
+    header, body = _chart_header_body(rows)
+    if not header or len(body) < 1:
+        return None
     data = [row for row in body if not _is_total_row(row)]
     if len(data) < 2:
         return None
     label_at = _label_column(data)
     if label_at is None:
         return None
-    width = max(len(row) for row in rows)
+    width = max(len(row) for row in ([header] + data))
     usable: list[tuple[int, str, bool]] = []
     for col in range(width):
         if col == label_at:
             continue
         name = header[col].strip() if col < len(header) else ""
         if not name or _YEAR_HEADER.match(name) or _CODE_HEADER.search(name):
+            continue
+        # Headerless list: first data row became "header" → measure name is "320604".
+        if _cell_decimal(name) is not None:
             continue
         filled = 0
         percent = False
@@ -879,6 +942,19 @@ def _series_from_rows(
             if all(value == 0 for value in values) and _is_section_heading(label):
                 continue
             points.append((label, values))
+    if len(points) < 2:
+        return None
+    # Excel often appends filter-result copies of the same шифр (same values).
+    # Keep same label with different values (two «Минская» bars).
+    unique_points: list[tuple[str, list[Decimal]]] = []
+    seen_rows: set[tuple[str, tuple[str, ...]]] = set()
+    for label, values in points:
+        key = (label.casefold(), tuple(str(v) for v in values))
+        if key in seen_rows:
+            continue
+        seen_rows.add(key)
+        unique_points.append((label, values))
+    points = unique_points
     if len(points) < 2:
         return None
     if len(points) > _CHART_ROW_CAP:

@@ -64,6 +64,7 @@ def polish_charts(
     palette_id: str = "auto",
 ) -> list[dict[str, Any]]:
     """Apply intent palette (if set), donut layout enhance, then geometry harden."""
+    from case3.chart_style import apply_pack_category_colors_to_html, palette_color_list
     from case3.tex_safe import multi_chart_max_frac, sanitize_width
 
     pid = normalize_palette_id(palette_id)
@@ -77,6 +78,12 @@ def polish_charts(
         html = str(c.get("html") or "")
         if html and pid != "auto" and ctype != "kpi":
             html = apply_palette_to_html(html, pid)
+            # Donut/bar with one series need a color per category — not one solid ink.
+            cols = palette_color_list(pid)
+            if cols:
+                html = apply_pack_category_colors_to_html(
+                    html, cols, chart_type=ctype or None
+                )
         if html and ctype == "donut":
             html = enhance_donut_html(html)
         # CSS vars after layout wrap so #mount{--kpi-*} sits outside .donut-layout.

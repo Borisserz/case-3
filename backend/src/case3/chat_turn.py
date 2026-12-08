@@ -997,10 +997,33 @@ def latest_user_line(intent: str | None) -> str:
     return text[:cut].strip()
 
 
+# «два других каких-то графика» — count of PNGs, not a cell value to seal against.
+_CHART_COUNT_SPAN = re.compile(
+    r"(?:(?:два|две|двух|три|трех|трёх|оба|обе|четыре|пять|\d)\s+(?:\S+\s+){0,5}"
+    r"(?:график\w*|диаграмм\w*|чарт\w*)|"
+    r"(?:график\w*|диаграмм\w*|чарт\w*)\s+(?:\S+\s+){0,4}"
+    r"(?:два|две|двух|три|трех|трёх|оба|обе|четыре|пять|\d))",
+    re.IGNORECASE,
+)
+
+
+def _in_chart_count_span(text: str, start: int, end: int) -> bool:
+    for span in _CHART_COUNT_SPAN.finditer(text or ""):
+        if span.start() <= start < span.end() or span.start() < end <= span.end():
+            return True
+    return False
+
+
 def spoken_number_norms(text: str | None) -> set[str]:
-    """Cardinals written as words. «двенадцать» is 12. «один» is not a number."""
+    """Cardinals written as words. «двенадцать» is 12. «один» is not a number.
+
+    Chart counts («два графика», «три других диаграммы») are not fact digits.
+    """
     found: set[str] = set()
-    for match in _SPOKEN_RE.finditer(text or ""):
+    raw = text or ""
+    for match in _SPOKEN_RE.finditer(raw):
+        if _in_chart_count_span(raw, match.start(), match.end()):
+            continue
         stem = match.group(0).casefold().replace("ё", "е")
         for prefix, digit in _SPOKEN_NUMBER:
             if stem.startswith(prefix):
@@ -1596,12 +1619,21 @@ _HELD_DATA = re.compile(
 )
 
 
-def use_prior_photo_reading(message: str | None, source: str | None = "") -> bool:
-    """Load the last photo transcription for this chart or table ask.
+def use_prior_photo_reading(
+    message: str | None,
+    source: str | None = "",
+    *,
+    allow_thin_artifact: bool = False,
+) -> bool:
+    """Load the last photo transcription / prior chat table for this ask.
 
     «по этой таблице» always points at the photo. «по данным», a bare
     «построй график», and «из данных / не всю таблицу» do too when the
     text source has no series of its own.
+    Named follow-ups («столбчатый график План по областям») also need the
+    prior table when Source is only the previous chat line.
+    Report / presentation / scheme plaques with a thin Source (composer after
+    a chat table) set ``allow_thin_artifact`` so the prior grid still lands.
     """
     if photo_numbers_followup(message):
         return True
@@ -1612,16 +1644,22 @@ def use_prior_photo_reading(message: str | None, source: str | None = "") -> boo
         wants_chat_diagram,
     )
 
-    has_series = _has_chartable_table_or_series(source or "")
-    if re.search(r"по\s+данным\b", msg, re.IGNORECASE):
-        if not (wants_chat_chart(msg) or wants_chat_diagram(msg)):
-            return False
-        return not has_series
+    raw = (source or "").strip()
+    has_series = _has_chartable_table_or_series(raw)
     if has_series:
         return False
+    visual = wants_chat_chart(msg) or wants_chat_diagram(msg)
+    if re.search(r"по\s+данным\b", msg, re.IGNORECASE):
+        return visual
+    if visual:
+        return True
     if _BARE_VISUAL.match(msg):
         return True
-    return bool(_HELD_DATA.search(msg))
+    if _HELD_DATA.search(msg):
+        return True
+    if allow_thin_artifact and (not raw or raw == msg or len(raw) < 240):
+        return True
+    return False
 
 
 def photo_numbers_followup(message: str | None) -> bool:
@@ -1658,22 +1696,55 @@ def build_photo_source(source: str, *, followup: str = "", transcript: str = "")
     return with_photo_reading(with_photo_reading(source, followup), transcript)
 
 
+def _numeric_markdown_table(text: str | None) -> str:
+    """First markdown table that actually has digits (chat / context fall back)."""
+    raw = text or ""
+    if "|" not in raw or not re.search(r"\d", raw):
+        return ""
+    best = ""
+    for match in re.finditer(
+        r"(?:^[ \t]*\|.+\|[ \t]*$\n?){3,}",
+        raw,
+        flags=re.MULTILINE,
+    ):
+        block = match.group(0).strip()
+        if re.search(r"\d", block) and block.count("\n") >= 2:
+            if len(block) > len(best):
+                best = block
+    return best
+
+
 def chart_source_with_photo(
     source: str,
     *,
     prior_reading: str = "",
     answer: str = "",
     saw_photo: bool = False,
+    context_block: str = "",
 ) -> str:
-    """Chart and diagram source. Photo prose counts; a table answer still counts."""
+    """Chart and diagram source. Photo prose counts; a table answer still counts.
+
+    When this turn's answer is only «Вот график…» without digits, reuse a table
+    already sitting in the chat context (prior OCR / previous answer).
+    """
     out = with_photo_reading(source, prior_reading)
     body = (answer or "").strip()
-    if not body or not re.search(r"\d", body):
+    if body and re.search(r"\d", body):
+        if saw_photo:
+            return with_photo_reading(out, body[:4000])
+        if "|" in body and body not in out:
+            return (out.rstrip() + "\n\n## Числа из ответа чата\n\n" + body[:4000]).strip()
+        return out if out else body[:4000]
+    # No usable numbers in the fresh answer — lift a table from the chat packet.
+    from case3.turn_route import _has_chartable_table_or_series
+
+    if _has_chartable_table_or_series(out):
         return out
-    if saw_photo:
-        return with_photo_reading(out, body[:4000])
-    if "|" in body and body not in out:
-        return (out.rstrip() + "\n\n## Числа из ответа чата\n\n" + body[:4000]).strip()
+    prior_table = _numeric_markdown_table(context_block) or _numeric_markdown_table(
+        prior_reading
+    )
+    if prior_table and prior_table not in out:
+        return (out.rstrip() + "\n\n## Числа из чата\n\n" + prior_table[:4000]).strip()
     return out
 
 
@@ -1717,19 +1788,29 @@ def grounding_with_vision_output(grounding: str, raw: str, *, saw_photo: bool) -
 
 
 def prior_photo_reading(root, prior_run_id: str | None) -> str:
-    """Nearest earlier answer that read numbers off an uploaded photo."""
+    """Nearest earlier answer with usable numbers for a chart/diagram follow-up.
+
+    Prefer a turn that had uploaded photos (OCR). If none, fall back to any
+    prior chat answer that already printed a numeric markdown table — otherwise
+    «сделай график План…» after a text-only table reply has nothing to draw.
+    """
     from case3.chat_memory import load_chain
 
     if not (prior_run_id or "").strip() or root is None:
         return ""
+    fallback_table = ""
     for meta in reversed(load_chain(root, str(prior_run_id))):
-        figs = meta.get("user_figures") or []
-        if not figs:
-            continue
         text = str(meta.get("chat_summary") or meta.get("chat_opening") or "").strip()
-        if re.search(r"\d", text):
+        if not text or not re.search(r"\d", text):
+            continue
+        figs = meta.get("user_figures") or []
+        if figs:
             return text[:4000]
-    return ""
+        if not fallback_table:
+            table = _numeric_markdown_table(text)
+            if table:
+                fallback_table = text[:4000]
+    return fallback_table
 
 
 def _asks_about_prior_scenario(message: str | None, intent: str | None) -> bool:
@@ -2002,6 +2083,7 @@ def _chart_item_from_series(
     named: str | None,
     caption: str,
     title: str = "",
+    chart_id: str = "cht_01",
 ) -> dict:
     if named == "donut":
         datasets = datasets[:1]
@@ -2054,14 +2136,107 @@ def _chart_item_from_series(
         "</script>"
     )
     out_caption = caption
-    if title and title not in {"Таблица PDF", "Экран"}:
+    # Synthetic section heads from chart_source_with_photo must not replace the series label.
+    if title and title not in {
+        "Таблица PDF",
+        "Экран",
+        "Числа из чата",
+        "Числа из ответа чата",
+        "Чтение фото",
+    }:
         out_caption = title
+    cid = (chart_id or "cht_01").strip() or "cht_01"
     return {
-        "id": "cht_01",
+        "id": cid,
         "type": kind if kind != "grouped_bar" else "grouped_bar",
         "caption": out_caption,
         "html": html,
     }
+
+
+def _companion_table_chart(
+    source: str, message: str, first: dict
+) -> dict | None:
+    """Second cut from the same table when the user asked for two charts."""
+    from case3.dashboard_source import table_chart_series
+
+    spec = table_chart_series(source, message)
+    if not spec or len(spec.get("labels") or []) < 2:
+        return None
+    datasets = list(spec.get("datasets") or [])
+    if not datasets:
+        return None
+    pick = next(
+        (
+            ds
+            for ds in datasets
+            if "факт" in str(ds.get("label") or "").casefold()
+        ),
+        datasets[-1] if len(datasets) > 1 else datasets[0],
+    )
+    values = [float(v) for v in (pick.get("values") or [])]
+    if len(values) < 2 or sum(abs(v) for v in values) <= 0:
+        return None
+    first_type = str(first.get("type") or "").strip().lower()
+    second_type = "bar" if first_type in {"donut", "pie", "doughnut"} else "donut"
+    title = str(spec.get("title") or "")
+    label = str(pick.get("label") or "Доли")
+    caption = f"Доли · {label}" if second_type == "donut" else label
+    return _chart_item_from_series(
+        list(spec["labels"]),
+        [{"label": label, "values": values}],
+        named=second_type,
+        caption=caption,
+        title=title,
+        chart_id="cht_02",
+    )
+
+
+def _third_table_chart(source: str, message: str, first: dict) -> dict | None:
+    """Third cut: plan fulfillment % or Факт−План when the table has both series."""
+    from case3.dashboard_source import table_chart_series
+
+    spec = table_chart_series(source, message)
+    if not spec or len(spec.get("labels") or []) < 2:
+        return None
+    datasets = list(spec.get("datasets") or [])
+    if len(datasets) < 2:
+        return None
+    by_name = {
+        str(ds.get("label") or "").casefold(): [float(v) for v in (ds.get("values") or [])]
+        for ds in datasets
+    }
+    fact = next((v for k, v in by_name.items() if "факт" in k), None)
+    plan = next((v for k, v in by_name.items() if "план" in k), None)
+    if not fact or not plan or len(fact) != len(plan) or len(fact) < 2:
+        return None
+    labels = list(spec["labels"])
+    used_types = {
+        str(first.get("type") or "").strip().lower(),
+        "donut",
+        "pie",
+        "doughnut",
+        "bar",
+    }
+    # Prefer % fulfillment; fall back to absolute deviation.
+    if all(p != 0 for p in plan):
+        values = [round(100.0 * f / p, 1) for f, p in zip(fact, plan)]
+        caption = "Выполнение плана, %"
+        named = "line" if "line" not in used_types else "bar"
+    else:
+        values = [round(f - p, 1) for f, p in zip(fact, plan)]
+        caption = "Отклонение Факт − План"
+        named = "bar"
+    if sum(abs(v) for v in values) <= 0:
+        return None
+    return _chart_item_from_series(
+        labels,
+        [{"label": caption, "values": values}],
+        named=named,
+        caption=caption,
+        title=str(spec.get("title") or ""),
+        chart_id="cht_03",
+    )
 
 
 def _chart_item_from_table(source: str, message: str) -> dict | None:
@@ -2076,7 +2251,17 @@ def _chart_item_from_table(source: str, message: str) -> dict | None:
         spec = table_chart_series(source, message)
         if spec:
             labels = spec["labels"]
-            datasets = spec["datasets"]
+            datasets = list(spec["datasets"] or [])
+            msg = (message or "").casefold()
+            # «План по областям» → only План; «Факт …» → only Факт.
+            if "план" in msg and "факт" not in msg:
+                only = [ds for ds in datasets if "план" in str(ds.get("label") or "").casefold()]
+                if only:
+                    datasets = only
+            elif "факт" in msg and "план" not in msg:
+                only = [ds for ds in datasets if "факт" in str(ds.get("label") or "").casefold()]
+                if only:
+                    datasets = only
             caption = str(datasets[0]["label"] if datasets else "") or "По данным таблицы"
             title = str(spec.get("title") or "")
             return _chart_item_from_series(
@@ -2095,6 +2280,9 @@ def _render_table_chart(
     palette_id: str,
     figs_dir,
     charts_dir,
+    extra_context: str = "",
+    context_block: str = "",
+    aim: int = 1,
 ) -> tuple[list[dict], dict[str, dict]] | None:
     """Draw the table chart without a second model call. None when there is no table."""
     from pathlib import Path
@@ -2104,10 +2292,35 @@ def _render_table_chart(
     from case3.charts import render_charts_batch
     from case3.chart_type_fit import chart_is_stick
 
-    item = _chart_item_from_table(source, message)
+    # Prefer the chat answer table when it charts — Source lists are often wider junk.
+    item = None
+    blob = source
+    answer = (extra_context or "").strip()
+    if answer and "|" in answer:
+        item = _chart_item_from_table(answer, message)
+        if item is not None:
+            blob = answer
+    if item is None:
+        item = _chart_item_from_table(source, message)
+        blob = source
+    if item is None:
+        # GCP / dialogue may still hold the prior numeric grid when Source is thin.
+        prior_table = _numeric_markdown_table(context_block)
+        if prior_table:
+            item = _chart_item_from_table(prior_table, message)
+            blob = prior_table
     if item is None:
         return None
-    polished = polish_charts([item], palette_id=palette_id)
+    items: list[dict] = [item]
+    if aim >= 2:
+        companion = _companion_table_chart(blob, message, item)
+        if companion is not None:
+            items.append(companion)
+    if aim >= 3:
+        third = _third_table_chart(blob, message, item)
+        if third is not None:
+            items.append(third)
+    polished = polish_charts(items, palette_id=palette_id)
     from case3.chart_style import parse_series_hues, paint_series_hues_on_html
 
     series_map = parse_series_hues(message)
@@ -2227,6 +2440,13 @@ def generate_chat_charts(
         '{"charts": [{"id": "cht_01", "type": "bar", "caption": "...", "html": "<canvas id=\'c\'></canvas><script>...</script>"}]}'
     )
     message = latest_user_line(intent) or intent or "Построй график по данным."
+    # «ещё два новых графика» must not restyle the open chart via LLM — build fresh.
+    try:
+        from case3.chat_act import asks_fresh_chat_chart
+    except ImportError:
+        asks_fresh_chat_chart = None  # type: ignore[assignment]
+    if previous_chart and asks_fresh_chat_chart and asks_fresh_chat_chart(message):
+        previous_chart = None
     if isinstance(previous_chart, dict) and asks_for_softer_fill(message):
         raw_html = str(previous_chart.get("html") or "")
         faded_html = fade_fill_on_html(raw_html) if raw_html.strip() else ""
@@ -2248,17 +2468,35 @@ def generate_chat_charts(
                 [(item["id"], item, out_figs / f"{item['id']}.png", out_charts)]
             )
             return [item], status
-    # Single auto table-chart is fine for chat; presentation aim needs multi-chart LLM.
-    if not previous_chart and aim < 2:
+    # Table short-circuit: 1 / 2 / 3 local cuts for chat aim≤3.
+    # Denser presentation aims still fall through to the LLM.
+    if not previous_chart:
         drawn = _render_table_chart(
             source,
             message,
             palette_id=palette,
             figs_dir=figs_dir,
             charts_dir=charts_dir,
+            extra_context=extra_context,
+            context_block=context_block,
+            aim=max(aim, 1),
         )
+        # Only skip the LLM when a PNG actually landed. Empty / failed render
+        # must not block the model path (Excel title-row miss used to return
+        # None; a Playwright blip returns items + ok=False).
         if drawn is not None:
-            return drawn
+            items, status = drawn
+            ok = items and (
+                any(
+                    isinstance(slot, dict) and slot.get("ok")
+                    for slot in (status or {}).values()
+                )
+                or not status
+            )
+            if ok and aim < 2:
+                return drawn
+            if ok and 2 <= aim <= 3 and len(items) >= aim:
+                return drawn
     color_line = hue_prompt_line(message)
     if color_line:
         system += "\n" + color_line

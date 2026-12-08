@@ -44,4 +44,16 @@ describe("photo chip", () => {
     assert.equal(shouldWarnImageService("что на фото?", 1), false);
     assert.equal(shouldWarnImageService("сделай фото цеха", 0), true);
   });
+
+  it("does not warn when charts are asked from photo data", () => {
+    assert.equal(
+      shouldWarnImageService("сделай по данным с фото графика два", 0),
+      false,
+    );
+    assert.equal(
+      shouldWarnImageService("график по данным с фото", 0),
+      false,
+    );
+    assert.equal(shouldWarnImageService("сделай фото цеха", 0), true);
+  });
 });

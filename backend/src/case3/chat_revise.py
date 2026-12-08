@@ -91,6 +91,12 @@ def _remembered(act: Any, say: str) -> dict[str, str] | None:
         if palette:
             out["palette"] = palette
         return out
+    if act.op == "ask" and str(getattr(act, "brief", "") or "") == "photo_or_chart":
+        out = {"op": "ask_photo_or_chart", "brief": "photo_or_chart"}
+        palette = str(getattr(act, "palette", "") or "").strip()
+        if palette:
+            out["palette"] = palette
+        return out
     if act.op == "rewrite" and "Переписал" in say:
         section = str(getattr(act, "section", "") or "")
         found = re.search(r"«([^»]+)»", say)
@@ -127,7 +133,12 @@ def _remembered(act: Any, say: str) -> dict[str, str] | None:
             "Поправил ",
         )
     ):
-        return {"op": str(act.op)}
+        out: dict[str, str] = {"op": str(act.op)}
+        # filter_chart stores kept codes in section so «только их» can reuse them.
+        section = str(getattr(act, "section", "") or "").strip()
+        if section:
+            out["section"] = section
+        return out
     return None
 
 
@@ -513,6 +524,8 @@ def try_chat_revise(
     if batched is not None:
         return batched
     act = _act_from_chart_target_reply(text, edit)
+    if act is None:
+        act = _act_from_photo_or_chart_reply(text, edit)
     if act is None:
         act = resolve_act(
             text,
@@ -1492,6 +1505,47 @@ def _parse_chart_target_reply(text: str | None) -> dict[str, Any] | None:
         return {"chart_at": index}
     if re.fullmatch(r"все\s+график\w*", raw, re.IGNORECASE):
         return {"all": True}
+    return None
+
+
+def _act_from_photo_or_chart_reply(
+    text: str,
+    edit: dict[str, Any],
+) -> Any | None:
+    """After «Фото или график?» — bare «график» / «на фото» with remembered hue."""
+    from case3.chat_act import ChatAct, _hue_act
+
+    if str(edit.get("op") or "") != "ask_photo_or_chart":
+        return None
+    raw = (text or "").strip()
+    if not raw:
+        return None
+    palette = str(edit.get("palette") or "").strip()
+    low = raw.casefold()
+    if re.fullmatch(r"график\w*|на\s+график\w*|в\s+график\w*", low):
+        if not palette:
+            return ChatAct(
+                kind="revise",
+                op="ask",
+                say="Какой цвет графика? Напиши «график красным» или «розовым».",
+            )
+        return _hue_act(f"график {palette}", palette)
+    if re.search(r"\b(?:на\s+)?фото\b|\bфотк", low):
+        if palette:
+            from case3.chart_style import HUE_SAY
+
+            label = HUE_SAY.get(palette, palette)
+            return ChatAct(
+                kind="revise",
+                op="edit_photo",
+                title=f"сделай {label}",
+                say="Меняю фото. Картинку перерисую по твоей фразе.",
+            )
+        return ChatAct(
+            kind="revise",
+            op="ask",
+            say="Что изменить на фото? Напиши «на фото сделай небо темнее».",
+        )
     return None
 
 

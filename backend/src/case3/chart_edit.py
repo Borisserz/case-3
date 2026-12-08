@@ -12,10 +12,14 @@ from typing import Any
 from case3.chart_html import ChartHtmlError, sanitize_chart_html
 from case3.chart_style import (
     apply_kpi_palette_vars,
+    apply_pack_category_colors_to_html,
     apply_palette_to_html,
     fade_fill_on_html,
     intent_palette_lines,
     normalize_palette_id,
+    paint_hue_on_html,
+    palette_color_list,
+    style_notes_named_hue,
 )
 from case3.chart_coerce import apply_type_to_chart
 from case3.chart_type_fit import (
@@ -43,11 +47,32 @@ def _fold_name(value: str) -> str:
     return (value or "").casefold().replace("ё", "е").strip()
 
 
+def _code_digits(value: str) -> str | None:
+    """Trailing digits of a short catalog code (П01 / по1 / p02 → 01 / 01 / 02)."""
+    match = re.search(r"(\d{1,3})\s*$", (value or "").strip())
+    if not match:
+        return None
+    return match.group(1).zfill(2)
+
+
 def _name_hits(label: str, query: str) -> bool:
     """True when a spoken place is the same category as a chart label."""
     lab = _fold_name(label)
     query_name = _fold_name(query)
-    if len(query_name) < 4 or not lab:
+    if not lab or not query_name:
+        return False
+    # Short enterprise codes: П01 ↔ по1 (о instead of 0) / p01 — match on digits.
+    q_digits = _code_digits(query_name)
+    l_digits = _code_digits(lab)
+    if (
+        q_digits
+        and l_digits
+        and q_digits == l_digits
+        and re.fullmatch(r"[a-zа-я]{0,3}\d{1,3}", query_name.replace(" ", ""))
+        and re.fullmatch(r"[a-zа-я]{0,3}\d{1,3}", lab.replace(" ", ""))
+    ):
+        return True
+    if len(query_name) < 4:
         return False
     if query_name in lab or lab in query_name:
         return True
@@ -271,6 +296,20 @@ def _load_chart_from_run(out_dir: Path, chart_id: str) -> tuple[dict[str, Any], 
     return fj, chart, idx
 
 
+def _chart_kept_hue(chart: dict[str, Any] | None) -> str:
+    """Named solid hue already painted on this chart (recolor_hue). Empty if none."""
+    from case3.chart_style import _HUE_RAMPS
+
+    key = str((chart or {}).get("hue") or "").strip().lower()
+    return key if key in _HUE_RAMPS else ""
+
+
+def _reapply_kept_hue(html: str, hue: str) -> str:
+    if not hue:
+        return html
+    return paint_hue_on_html(html, hue)
+
+
 def _local_restyle_html(
     chart: dict[str, Any],
     *,
@@ -285,6 +324,7 @@ def _local_restyle_html(
     modes: list[str] = []
     work = dict(chart)
     new_html = html
+    kept_hue = _chart_kept_hue(chart)
 
     if want == "kpi":
         modes.append("local_kpi")
@@ -295,7 +335,7 @@ def _local_restyle_html(
         work["html"] = html
         work = apply_type_to_chart(work, "kpi")
         new_html = str(work.get("html") or "")
-        if palette_id != "auto":
+        if palette_id != "auto" and not kept_hue:
             new_html = apply_kpi_palette_vars(new_html, palette_id)
             modes.append("local_palette")
     else:
@@ -306,9 +346,17 @@ def _local_restyle_html(
             work["type"] = want
             work = apply_type_to_chart(work, want)
             new_html = str(work.get("html") or "")
-        if palette_id != "auto":
+        if kept_hue:
+            new_html = _reapply_kept_hue(new_html, kept_hue)
+            modes.append("keep_hue")
+        elif palette_id != "auto":
             modes.append("local_palette")
             new_html = sanitize_chart_html(apply_palette_to_html(new_html, palette_id))
+            cols = palette_color_list(palette_id)
+            if cols:
+                new_html = apply_pack_category_colors_to_html(
+                    new_html, cols, chart_type=want or current_type or None
+                )
         elif not type_changed:
             raise ChartEditError("укажите палитру или тип для превью")
 
@@ -317,14 +365,19 @@ def _local_restyle_html(
         work["html"] = new_html
         work = apply_type_to_chart(work, want)
         new_html = str(work.get("html") or "")
+        if kept_hue:
+            new_html = _reapply_kept_hue(new_html, kept_hue)
     final_type = str(work.get("type") or want or current_type)
     if final_type == "donut" and new_html:
         new_html = enhance_donut_html(new_html)
         modes.append("donut_enhance")
-    if new_html and palette_id != "auto":
+    if new_html and palette_id != "auto" and not kept_hue:
         new_html = apply_kpi_palette_vars(new_html, palette_id)
     if new_html:
         new_html = harden_chart_html(new_html, final_type)
+        if kept_hue:
+            # harden may restore pack colors — pin hue again.
+            new_html = _reapply_kept_hue(new_html, kept_hue)
     return new_html, final_type, modes
 
 
@@ -375,10 +428,11 @@ def preview_chart_html(
     *,
     palette: str | None = None,
     chart_type: str | None = None,
+    style: str | None = None,
 ) -> dict[str, Any]:
     """Local-only restyle for Liber live preview (no LLM, no disk write).
 
-    Style notes from the edit sheet are deferred until Apply — they need the LLM.
+    Named hue in style notes paints immediately; other free-text waits for Apply.
     """
     _fj, chart, _idx = _load_chart_from_run(out_dir, chart_id)
     stored = str(chart.get("palette") or "").strip()
@@ -392,7 +446,12 @@ def preview_chart_html(
     new_html, final_type, modes = _local_restyle_html(
         chart, palette_id=palette_id, want_type=want_type
     )
-    user_style = bool(chart.get("style_user")) or (
+    named_hue = style_notes_named_hue(style) or _chart_kept_hue(chart)
+    style_deferred = bool((style or "").strip()) and not style_notes_named_hue(style)
+    if named_hue:
+        new_html = paint_hue_on_html(new_html, named_hue)
+        modes.append("local_hue" if style_notes_named_hue(style) else "keep_hue")
+    user_style = bool(chart.get("style_user")) or bool(named_hue) or (
         bool(palette) and palette not in ("", "auto") and palette_id != stored
     )
     if not user_style:
@@ -405,7 +464,7 @@ def preview_chart_html(
         "html": new_html,
         "modes": modes,
         "caption": str(chart.get("caption") or "").strip(),
-        "style_deferred": True,
+        "style_deferred": style_deferred,
         "type_warning": type_warning,
     }
 
@@ -462,6 +521,19 @@ def edit_chart_in_run(
         modes.append("llm_style")
         modes.append("numbers_accepted")
         new_html = accepted
+    elif bool(style_notes) and style_notes_named_hue(style_notes):
+        # «красным цветом сделай» — local paint; do not LLM then wipe with palette.
+        named_hue = style_notes_named_hue(style_notes)
+        modes.append("local_hue")
+        new_html = html
+        if type_changed and want_type:
+            modes.append("type_change")
+            modes.append("local_type")
+            chart["html"] = html
+            chart["type"] = want_type
+            chart = apply_type_to_chart(chart, want_type)
+            new_html = str(chart.get("html") or "")
+        new_html = paint_hue_on_html(new_html, named_hue)
     elif bool(style_notes):
         # Free-text restyle always needs the model.
         modes.append("llm_style")
@@ -478,11 +550,17 @@ def edit_chart_in_run(
             )
         except (LLMError, LLMConfigError, ChartHtmlError, ChartEditError) as exc:
             raise ChartEditError(f"style rewrite failed: {exc}") from exc
-        # Enforce palette after LLM (model may ignore)
-        if palette_id != "auto":
+        # Enforce palette after LLM (model may ignore) — unless notes name a hue.
+        named_hue = style_notes_named_hue(style_notes) or ""
+        if palette_id != "auto" and not named_hue:
             new_html = apply_palette_to_html(new_html, palette_id)
             modes.append("local_palette")
             new_html = sanitize_chart_html(new_html)
+            cols = palette_color_list(palette_id)
+            if cols:
+                new_html = apply_pack_category_colors_to_html(
+                    new_html, cols, chart_type=want_type or current_type or None
+                )
         # Deterministic type lock after LLM (model often keeps type:'bar').
         if want_type:
             chart["html"] = new_html
@@ -493,17 +571,29 @@ def edit_chart_in_run(
         # Type/palette only — same local coerce as /preview (no 20s LLM).
         modes.append("type_change")
         modes.append("local_type")
+        kept_hue = _chart_kept_hue(chart)
         chart["html"] = html
         chart["type"] = want_type
         chart = apply_type_to_chart(chart, want_type)
         new_html = str(chart.get("html") or "")
-        if palette_id != "auto":
+        if kept_hue:
+            # «второй зелёным» then «площадь» must keep the green, not atelier wipe.
+            new_html = _reapply_kept_hue(new_html, kept_hue)
+            modes.append("keep_hue")
+            chart["hue"] = kept_hue
+            chart["style_user"] = True
+        elif palette_id != "auto":
             if want_type == "kpi" or 'class="kpi"' in new_html:
                 new_html = apply_kpi_palette_vars(new_html, palette_id)
             else:
                 new_html = sanitize_chart_html(
                     apply_palette_to_html(new_html, palette_id)
                 )
+                cols = palette_color_list(palette_id)
+                if cols:
+                    new_html = apply_pack_category_colors_to_html(
+                        new_html, cols, chart_type=want_type or None
+                    )
             modes.append("local_palette")
     else:
         if palette_id == "auto":
@@ -514,6 +604,11 @@ def edit_chart_in_run(
             new_html = apply_kpi_palette_vars(html, palette_id)
         else:
             new_html = sanitize_chart_html(apply_palette_to_html(html, palette_id))
+            cols = palette_color_list(palette_id)
+            if cols:
+                new_html = apply_pack_category_colors_to_html(
+                    new_html, cols, chart_type=want_type or current_type or None
+                )
 
     # Commit figures.json only after PNG succeeds (avoid HTML/PNG drift).
     if want_type:
@@ -522,17 +617,27 @@ def edit_chart_in_run(
         chart = apply_type_to_chart(chart, want_type)
         new_html = str(chart.get("html") or "")
     final_type = str(chart.get("type") or want_type or current_type)
+    kept_hue = _chart_kept_hue(chart)
     # Re-apply Mary donut shell after LLM/palette (edit used to drop legend).
     if final_type == "donut" and new_html:
         new_html = enhance_donut_html(new_html)
         modes.append("donut_enhance")
-    if new_html and palette_id != "auto":
+    if new_html and palette_id != "auto" and not kept_hue:
         new_html = apply_kpi_palette_vars(new_html, palette_id)
     if new_html:
         new_html = harden_chart_html(new_html, final_type)
+        if kept_hue:
+            new_html = _reapply_kept_hue(new_html, kept_hue)
     stored_palette = str(chart.get("palette") or "").strip()
-    user_style = bool(chart.get("style_user")) or bool(style_notes) or (
-        bool(palette) and palette not in ("", "auto") and palette_id != stored_palette
+    user_style = (
+        bool(chart.get("style_user"))
+        or bool(style_notes)
+        or bool(kept_hue)
+        or (
+            bool(palette)
+            and palette not in ("", "auto")
+            and palette_id != stored_palette
+        )
     )
     if new_html and not user_style:
         new_html = paint_deck_chart_html(out_dir, new_html, final_type)
@@ -1085,7 +1190,17 @@ def recolor_all_charts_in_run(
         if ctype == "kpi" or 'class="kpi"' in html:
             new_html = apply_kpi_palette_vars(html, palette_id)
         else:
+            from case3.chart_style import (
+                apply_pack_category_colors_to_html,
+                palette_color_list,
+            )
+
             new_html = sanitize_chart_html(apply_palette_to_html(html, palette_id))
+            cols = palette_color_list(palette_id)
+            if cols:
+                new_html = apply_pack_category_colors_to_html(
+                    new_html, cols, chart_type=ctype or None
+                )
 
         if ctype == "donut" and new_html:
             new_html = enhance_donut_html(new_html)

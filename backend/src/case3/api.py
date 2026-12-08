@@ -1047,7 +1047,8 @@ def apply_mode_caps(
     if out_mode == "chat":
         if no_charts or max_charts <= 0:
             return 0, 0, 0, "none", True, True
-        cap = min(int(max_charts), 2) if allow_chat_charts else 1
+        # Chat can ship up to three inline PNGs («построй три графика»).
+        cap = min(int(max_charts), 3) if allow_chat_charts else 1
         return cap, 0, 0, "none", False, True
     if out_mode == "diagram":
         return 0, 0, max(1, max_diagrams), "none", True, True
@@ -2030,6 +2031,48 @@ async def api_run(
         if (prior_run_id or "").strip()
         else {}
     )
+    # Short reply after «Фото или график?» / «какой график?» — revise before chat rebuild.
+    pending_ask = str(last_edit.get("op") or "")
+    if pending_ask in {"ask_photo_or_chart", "ask_chart_target"} and (
+        prior_run_id or ""
+    ).strip():
+        from case3.chat_revise import continue_or_limit
+        from case3.context_packet import build_context_packet
+        from case3.turn_plan import TurnPlan, TurnStep
+
+        pending_plan = TurnPlan(
+            route_version="ttg-v1",
+            kind="revise",
+            steps=[TurnStep(kind="revise")],
+            want_chat_chart=False,
+            want_chat_diagram=False,
+            build_media={"chart": False, "diagram": False, "images": False},
+            edit_act=None,
+            mode_hint=effective_hint,
+            reason="pending_ask_reply",
+            clarify_prompt=None,
+            note=None,
+        )
+        packet = build_context_packet(
+            plan=pending_plan,
+            user_text=user_line,
+            source_text="",
+            root=run_store.ROOT,
+            prior_run_id=prior_run_id,
+        )
+        revised = await asyncio.to_thread(
+            continue_or_limit,
+            user_line,
+            prior_run_id,
+            root=run_store.ROOT,
+            bias=effective_bias,
+            carried_run_id=carried_run_id,
+            edit_act=None,
+            artifact_targets=packet.artifact_targets,
+        )
+        if revised is not None and str(revised.get("op") or "") not in {"", "talk"}:
+            revised["route_plan"] = _route_plan_payload(pending_plan)
+            return JSONResponse(revised)
     plan = plan_turn(
         user_line,
         mode_hint=effective_hint,
@@ -2060,6 +2103,7 @@ async def api_run(
             src_path, project_root=run_store.ROOT
         )
         from case3.chat_turn import try_session_title
+        from case3.chat_revise import _remembered
         from case3.run_meta import read_meta, write_meta
 
         prior_title = ""
@@ -2076,6 +2120,7 @@ async def api_run(
             if str(plan.reason or "") == "diagram_type_clarify"
             else "chat",
         )
+        remembered = _remembered(plan.edit_act, clarify_text) if plan.edit_act else None
         meta: dict[str, Any] = {
             "run_id": run_id,
             "workspace_id": (x_workspace_id or "").strip(),
@@ -2096,6 +2141,8 @@ async def api_run(
             "artifacts": {},
             "dry_run": is_dry,
         }
+        if remembered:
+            meta["last_edit"] = remembered
         write_meta(out_dir, meta, logs_dir=logs_dir)
         (out_dir / "chat_summary.txt").write_text(clarify_text, encoding="utf-8")
         (logs_dir / "chat_summary.txt").write_text(clarify_text, encoding="utf-8")

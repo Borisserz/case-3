@@ -80,6 +80,14 @@ _CHART_FOLLOWUP = re.compile(
     r"легенд|ось|осям|подпис\w*|убери\s+итог|без\s+итог",
     re.IGNORECASE,
 )
+# Bare «построй» / «сделай» after charts already exist — continue drawing, not chitchat.
+_BARE_BUILD_CHART = re.compile(
+    r"^(?:пожалуйста[, ]+)?"
+    r"(?:построй|построить|нарисуй|нарисовать|собери|собрать|сделай|сделать)"
+    r"(?:\s+(?:их|это|график\w*|диаграмм\w*))?"
+    r"\s*[.!?…]*$",
+    re.IGNORECASE,
+)
 # After «какой график (или оба)?» — short confirmations must still draw.
 _BOTH_CHARTS_OK = re.compile(
     r"^(?:пожалуйста[, ]+)?"
@@ -267,6 +275,9 @@ def wants_chat_chart(text: str | None, *, has_prior_chart: bool = False) -> bool
     if _asked(_CHART_REQ, raw):
         return True
     if has_prior_chart and _asked(_CHART_FOLLOWUP, raw):
+        return True
+    # «построй» after charts already in the thread — draw, don't only chat.
+    if has_prior_chart and _BARE_BUILD_CHART.match(raw.strip()):
         return True
     return False
 

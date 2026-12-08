@@ -241,6 +241,9 @@ def hue_edit(text: str | None) -> str:
     hue = hue_from_text(raw)
     if not hue:
         return ""
+    # «второй зеленым» / «график второй красным» — ordinal chart paint.
+    if chart_at(raw):
+        return hue
     if re.search(r"цвет|палитр|перекрас|гамм|доработ", raw, re.IGNORECASE):
         return hue
     if len(raw) <= 48 and re.search(
@@ -258,12 +261,19 @@ def _hue_act(raw: str, hue: str) -> ChatAct:
     from case3.chart_style import HUE_SAY
 
     label = HUE_SAY.get(hue, hue)
+    at = chart_at(raw)
+    say = (
+        f"Перекрашиваю график {at} в {label}. Числа те же."
+        if at
+        else f"Перекрашиваю график в {label}. Числа те же."
+    )
     return ChatAct(
         kind="revise",
         op="recolor_hue",
         palette=hue,
         chart=chart_type_named(raw),
-        say=f"Перекрашиваю график в {label}. Числа те же.",
+        chart_at=at,
+        say=say,
     )
 
 
@@ -304,6 +314,12 @@ def category_hue_edit(text: str | None) -> dict[str, str]:
     """Category/bar → hue when the user names a place or label, not the whole chart."""
     raw = _norm(text or "").strip()
     if not raw or creates_new_picture(raw):
+        return {}
+    # «второй график зелёным» — chart index, not a bar named «второй».
+    if chart_at(raw):
+        return {}
+    # «другой / новый график» — fresh build, not a bar named «другой».
+    if asks_fresh_chat_chart(raw):
         return {}
     if series_hue_edit(raw):
         return {}
@@ -517,8 +533,33 @@ def chart_at(text: str | None) -> int:
         ("четвер", 4),
         ("пят", 5),
     ):
-        if re.search(rf"{stem}\w*\s+график", raw, re.IGNORECASE):
+        # «второй график» / «график второй»
+        if re.search(
+            rf"{stem}\w*\s+график|график\w*\s+{stem}\w*",
+            raw,
+            re.IGNORECASE,
+        ):
             return index
+    # «второй зеленым» / «второй типа площадь» — ordinal + color/type, chart implied.
+    # Skip when the ordinal names a slide («третий слайд … площадь»).
+    if re.search(r"слайд", raw, re.IGNORECASE):
+        return 0
+    try:
+        from case3.chart_style import hue_from_text
+    except ImportError:
+        hue_from_text = None  # type: ignore[assignment]
+    typed = chart_type_named(raw)
+    colored = bool(hue_from_text and hue_from_text(raw))
+    if typed or colored:
+        for stem, index in (
+            ("перв", 1),
+            ("втор", 2),
+            ("трет", 3),
+            ("четвер", 4),
+            ("пят", 5),
+        ):
+            if re.search(rf"(?:^|[\s,;]){stem}\w*(?:[\s,;]|$)", raw, re.IGNORECASE):
+                return index
     return 0
 
 
@@ -790,7 +831,14 @@ _CHART_KEEP = re.compile(
     r"(?:\s+мне)?"
     r"(?:\s+график\w*)?"
     r"\s+только\s+(?:по\s+)?(.+)$"
-    r"|только\s+по\s+(.+)$",
+    r"|только\s+по\s+(.+)$"
+    # «П01, П02, П03, оставь их только»
+    r"|((?:[A-Za-zА-Яа-яЁё]?\d{1,3}\s*,\s*){1,}[A-Za-zА-Яа-яЁё]?\d{1,3})"
+    r"\s*,?\s*(?:оставь|оставить)\s+их(?:\s+только)?\s*$",
+    re.IGNORECASE,
+)
+_CHART_KEEP_THEM = re.compile(
+    r"(?:на\s+)?график\w*\s+только\s+их|только\s+их\s+(?:на\s+)?график\w*",
     re.IGNORECASE,
 )
 _CHART_DROP = re.compile(
@@ -805,6 +853,40 @@ _CHART_FILTER_NOISE = re.compile(
     r"\b(?:на|из|в)\s+график\w*\b|\bграфик\w*\b|\bобласт\w*\b|\bрегион\w*\b|\bгород\w*\b",
     re.IGNORECASE,
 )
+# «П01» / «по1» (о instead of 0) / «p02» — short catalog codes.
+_CHART_CODE = re.compile(r"^[A-Za-zА-Яа-яЁё]{0,3}\d{1,3}$")
+
+
+def _split_chart_filter_names(body: str) -> list[str]:
+    """Split «П01 П02» / «витебск и брест» into separate category names."""
+    names: list[str] = []
+    for part in re.split(r"\s*,\s*|\s+и\s+|\s*;\s*|\s+", body):
+        name = part.strip(" .«»\"'")
+        if not name:
+            continue
+        if _CHART_CODE.fullmatch(name):
+            names.append(name)
+            continue
+        if len(name) < 4:
+            continue
+        if re.fullmatch(r"итог\w*|тип\w*|цвет\w*|столб\w*|лини\w*|их|эти", name, re.IGNORECASE):
+            continue
+        names.append(name)
+    return names
+
+
+def chart_codes_from_text(text: str | None) -> tuple[str, ...]:
+    """Collect short catalog codes like П01 / p02 from a free-form line."""
+    found = re.findall(r"\b[A-Za-zА-Яа-яЁё]?\d{1,3}\b", text or "")
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in found:
+        key = raw.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(raw)
+    return tuple(out)
 
 
 def parse_chart_categories(text: str | None) -> tuple[str, tuple[str, ...]] | None:
@@ -821,14 +903,7 @@ def parse_chart_categories(text: str | None) -> tuple[str, tuple[str, ...]] | No
         return None
     body = next((part for part in (keep or drop).groups() if part), "")
     body = _CHART_FILTER_NOISE.sub(" ", body)
-    names: list[str] = []
-    for part in re.split(r"\s*,\s*|\s+и\s+|\s*;\s*", body):
-        name = part.strip(" .«»\"'")
-        if len(name) < 4:
-            continue
-        if re.fullmatch(r"итог\w*|тип\w*|цвет\w*|столб\w*|лини\w*", name, re.IGNORECASE):
-            continue
-        names.append(name)
+    names = _split_chart_filter_names(body)
     if not names:
         return None
     return ("keep" if keep else "drop", tuple(names))
@@ -1099,6 +1174,10 @@ _MAKE_STATE = re.compile(
     rf"(?:сделай|сделать)\s+(?:там\s+)?(?:эту\s+|этот\s+|это\s+)?"
     rf"(?!фото\b|фотк|картинк|изображен|иллюстрац)"
     rf"(?!его\b|её\b|ее\b|это\b|эту\b|этот\b|этой\b)"
+    # «все / весь» = whole chart/photo surface, not a scene noun like «машину».
+    rf"(?!все\b|весь\b|вся\b|всеми\b|всех\b)"
+    # «второй / первый» = chart ordinal, not a photo subject noun.
+    rf"(?!перв\w*|втор\w*|трет\w*|четверт\w*|пят\w*)"
     rf"[а-я]{{3,}}\s+(?:{_COLOR_INS}|темнее|светлее|ярче|четче|контрастнее)\b",
     re.IGNORECASE,
 )
@@ -1133,6 +1212,7 @@ def _bare_color_line(raw: str) -> bool:
     rest = re.sub(
         r"\b(?:а|и|ну|же|пожалуйста|в|на|"
         r"ее|его|ей|им|эту|этот|это|этой|этого|"
+        r"перв\w*|втор\w*|трет\w*|четверт\w*|пят\w*|"
         r"сделай|сделать|измени(?:ть)?|поменяй|поменять|перекрась|перекрасить)\b",
         " ",
         rest,
@@ -1176,6 +1256,21 @@ def open_photo_change(text: str | None) -> tuple[str, str] | None:
     raw = _norm(text or "").strip()
     if not raw or explicit_fresh_photo(raw) or _document_not_photo(raw):
         return None
+    try:
+        from case3.chart_style import asks_for_diverse_colors
+    except ImportError:
+        asks_for_diverse_colors = None  # type: ignore[assignment]
+    # «разным цветом все данные» is a chart paint, not Image API.
+    if asks_for_diverse_colors and asks_for_diverse_colors(raw):
+        return None
+    # «второй зелёным» / «второй график красным» — chart hue, not photo edit.
+    if chart_at(raw):
+        try:
+            from case3.chart_style import hue_from_text
+        except ImportError:
+            hue_from_text = None  # type: ignore[assignment]
+        if (hue_from_text and hue_from_text(raw)) or chart_type_named(raw):
+            return None
     if _OTHER_JOB.search(raw) or not _PICTURE_CHANGE.search(raw):
         return None
     instruction = _photo_instruction(raw)
@@ -1302,6 +1397,9 @@ def _unnamed_color(raw: str) -> bool:
     raw = _drop_show_photo(raw)
     if _NAMED_SURFACE.search(raw) or _MAKE_STATE.search(raw):
         return False
+    # «второй зеленым» names a chart by ordinal — not photo/chart ambiguity.
+    if chart_at(raw):
+        return False
     if re.search(
         r"перекрась|перекрасить|поменяй\s+цвет|смени\s+цвет|измени\s+цвет",
         raw,
@@ -1318,9 +1416,18 @@ def _photo_or_chart(raw: str, *, has_photo: bool, has_chart: bool) -> ChatAct | 
     if not _unnamed_color(raw):
         return None
     if has_photo and has_chart:
+        pending = ""
+        try:
+            from case3.chart_style import hue_from_text
+        except ImportError:
+            hue_from_text = None  # type: ignore[assignment]
+        if hue_from_text:
+            pending = hue_from_text(raw) or ""
         return ChatAct(
             kind="revise",
             op="ask",
+            palette=pending,
+            brief="photo_or_chart",
             say="Фото или график? Напиши «на фото …» или «график …».",
         )
     if has_photo and not has_chart:
@@ -1447,6 +1554,22 @@ def parse_photo_edit(text: str | None) -> tuple[str, str] | None:
         return None
     if parse_category_hues and parse_category_hues(raw):
         return None
+    # «все столбцы красным» / «график красным» — chart paint, not photo pixels.
+    if re.search(r"график\w*|столбц\w*|пончик\w*|кругов\w*", raw, re.IGNORECASE):
+        try:
+            from case3.chart_style import hue_from_text
+        except ImportError:
+            hue_from_text = None  # type: ignore[assignment]
+        if hue_from_text and hue_from_text(raw):
+            return None
+    # «второй зеленым» / «сделай второй красным» — ordinal chart, not photo.
+    if chart_at(raw):
+        try:
+            from case3.chart_style import hue_from_text
+        except ImportError:
+            hue_from_text = None  # type: ignore[assignment]
+        if (hue_from_text and hue_from_text(raw)) or chart_type_named(raw):
+            return None
     if not _photo_edit_request(raw):
         return None
     found = re.search(r"\b(usr_[A-Za-z0-9_]+|fig_[A-Za-z0-9_]+)", raw, re.IGNORECASE)
@@ -1825,6 +1948,12 @@ def _section_write(raw: str, *, has_report: bool) -> bool:
         return False
     if re.search(r"график|диаграмм|схем|слайд", raw, re.IGNORECASE):
         return False
+    # «напиши вывод по таблице» is chat prose, not «раздел Вывод».
+    if re.search(r"напиш\w*", raw, re.IGNORECASE) and not re.search(
+        r"раздел|абзац|глав", raw, re.IGNORECASE
+    ):
+        if not re.search(r"больше\s+текст|длинн\w*", raw, re.IGNORECASE):
+            return False
     return bool(
         re.search(
             r"напиш\w*|сделай(?:те)?|больше\s+текст|длинн\w*",
@@ -1885,8 +2014,85 @@ def _clarify(
     return "Не взял правку, нужно точнее. Можно " + ", ".join(bits) + "."
 
 
+def asks_fresh_chat_chart(raw: str) -> bool:
+    """True when the user wants a new chat chart cut, not a type/style edit.
+
+    «сделай график по форме собственности» must rebuild, even if a chart is open.
+    «сделай график линейным» stays a retype (no «по …» cut).
+    «по данным с фото графика два» — «по» may stand before the chart noun.
+    """
+    text = _norm(raw or "")
+    if not re.search(r"график\w*|диаграмм\w*|гистограмм\w*|визуализ\w*", text, re.I):
+        return False
+    # Titles like «План по областям» are not a data-cut «график по …».
+    cut_text = re.sub(r"«[^»]*»|\"[^\"]*\"|'[^']*'", " ", text)
+    # Cut / slice language after the chart noun.
+    if re.search(
+        r"(?:график\w*|диаграмм\w*|гистограмм\w*|визуализ\w*)[^.!?\n]{0,80}"
+        r"(?:\bпо\b(?!\s+(?:оси|осям|цвет\w*|палитр\w*|умолчани))|в\s+разрезе)",
+        cut_text,
+        re.I,
+    ):
+        return True
+    # «по данным … график» / «по фото график» — cut cue before the noun.
+    if re.search(
+        r"\bпо\s+(?:данным|таблиц\w*|числ\w*|показател\w*|фото|картинк\w*)\b"
+        r".{0,60}(?:график\w*|диаграмм\w*|гистограмм\w*)",
+        text,
+        re.I,
+    ):
+        return True
+    # «ещё два / новые / дополнительные / другой/других график» — new PNGs, not restyle.
+    # Avoid «график новым цветом» (recolor) — only «график новый/другой».
+    if re.search(
+        r"ещ[её].{0,40}(?:график\w*|диаграмм\w*)|"
+        r"(?:график\w*|диаграмм\w*).{0,20}ещ[её]|"
+        r"(?:нов(?:ый|ая|ое|ые|ого|ую|ых)|друг(?:ой|ая|ое|ие|ого|ую|их)|дополнительн\w+)"
+        r".{0,40}(?:график\w*|диаграмм\w*)|"
+        r"(?:график\w*|диаграмм\w*).{0,20}"
+        r"(?:нов(?:ый|ая|ое|ые|ых)|друг(?:ой|ая|ое|ие|их)|дополнительн\w+)\b",
+        text,
+        re.I,
+    ):
+        return True
+    return False
+
+
+def requested_chat_chart_count(message: str | None) -> int:
+    """How many chat charts the user asked for (0 = unspecified).
+
+    Allows fillers: «два других каких-то графика», «графика ещё два».
+    """
+    text = (message or "").strip()
+    if not text:
+        return 0
+    num = re.search(
+        r"(?:график\w*\s+)(\d)|(\d)\s*график|"
+        r"(?:три|трех|трёх)\s+(?:\S+\s+){0,5}график|"
+        r"график\w*\s+(?:\S+\s+){0,3}(?:три|трех|трёх)|"
+        r"(?:два|две|двух)\s+(?:\S+\s+){0,5}график|"
+        r"график\w*\s+(?:\S+\s+){0,3}(?:два|две|двух)|"
+        r"оба\s+(?:\S+\s+){0,3}график",
+        text,
+        re.IGNORECASE,
+    )
+    if not num:
+        return 0
+    if num.group(1) or num.group(2):
+        try:
+            return max(0, int(num.group(1) or num.group(2)))
+        except ValueError:
+            return 0
+    if re.search(r"три|трех|трёх|\b3\b", num.group(0), re.I):
+        return 3
+    return 2
+
+
 def _unsupported_shape(raw: str) -> bool:
     """A change the phrase router will never perform."""
+    # Fresh «график по данным» is a new build — not an unsupported number edit.
+    if asks_fresh_chat_chart(raw):
+        return False
     if re.search(r"график", raw, re.IGNORECASE) and re.search(
         r"числ|данн|столб|значен", raw, re.IGNORECASE
     ):
@@ -2053,6 +2259,10 @@ def resolve_act(
             break
         raw = stripped
     has_any = has_deck or has_report or has_diagram or has_chart
+
+    # New data cut wins over retype/ask even when a chart is already open.
+    if asks_fresh_chat_chart(raw):
+        return ChatAct(kind="talk")
 
     if _unsupported_shape(raw):
         return ChatAct(kind="talk")
@@ -2420,6 +2630,17 @@ def resolve_act(
                 section=fid,
                 title=instruction,
                 say=say + " Картинку перерисую по твоей фразе.",
+            )
+        try:
+            from case3.chart_style import asks_for_diverse_colors as _diverse_colors
+        except ImportError:
+            _diverse_colors = None  # type: ignore[assignment]
+        if has_chart and _diverse_colors and _diverse_colors(raw):
+            return ChatAct(
+                kind="revise",
+                op="recolor_charts",
+                palette="editorial",
+                say="Делаю каждому сегменту свой цвет. Числа те же.",
             )
         if has_photo and not question:
             opened = open_photo_change(raw)
@@ -2852,6 +3073,21 @@ def resolve_act(
         )
 
     if not question and not _explicit_new_artifact(raw):
+        try:
+            from case3.chart_style import asks_for_diverse_colors
+        except ImportError:
+            asks_for_diverse_colors = None  # type: ignore[assignment]
+        if (
+            has_chart
+            and asks_for_diverse_colors
+            and asks_for_diverse_colors(raw)
+        ):
+            return ChatAct(
+                kind="revise",
+                op="recolor_charts",
+                palette="editorial",
+                say="Делаю каждому сегменту свой цвет. Числа те же.",
+            )
         series = series_hue_edit(raw)
         if series and has_chart:
             return _series_hue_act(raw, series)
@@ -2892,15 +3128,22 @@ def resolve_act(
     if not named_chart and has_chart:
         named_chart = _short_chart_type_reply(raw)
     other_type = bool(re.search(r"друг\w*\s+тип", raw, re.IGNORECASE))
+    # Do not treat bare «сделай» / substring «вид» (видам) as a type-edit verb.
+    # Named type («сделай линейным») still enters via (named_chart and has_chart).
     chart_verb = bool(
         re.search(
-            r"смени|поменя|сделай|сделать|переделай|исправ|измени|вид",
+            r"смени|поменя|переделай|исправ|измени|"
+            r"вид\s+график|тип\s+график|друг\w*\s+(?:тип|вид)",
             raw,
             re.IGNORECASE,
         )
     )
     if has_chart and not _explicit_new_artifact(raw) and not named_chart:
         picked = parse_chart_categories(raw)
+        if not picked and _CHART_KEEP_THEM.search(raw):
+            remembered_codes = chart_codes_from_text(last_section)
+            if remembered_codes:
+                picked = ("keep", remembered_codes)
         if picked:
             mode, names = picked
             shown = " и ".join(names)
@@ -2910,25 +3153,28 @@ def resolve_act(
                 op="filter_chart",
                 brief=mode,
                 items=names,
+                section=",".join(names),
                 say=f"Меняю график: {verb} {shown}.",
             )
 
+    has_chart_surface = has_chart or has_report or has_deck
     if (
         not question
         and not _explicit_new_artifact(raw)
+        and not asks_fresh_chat_chart(raw)
         and (
-            (named_chart and has_chart)
+            (named_chart and has_chart_surface)
             or (
                 chart_verb
                 and (
                     re.search(r"график", raw, re.IGNORECASE)
-                    or (named_chart and has_chart)
-                    or (other_type and has_chart)
+                    or (named_chart and has_chart_surface)
+                    or (other_type and has_chart_surface)
                 )
             )
         )
     ):
-        if not (has_report or has_deck or has_chart):
+        if not has_chart_surface:
             return ChatAct(
                 kind="talk",
                 say="Графиков в этом чате ещё нет. Могу собрать отчёт или презу.",
@@ -2978,6 +3224,10 @@ def resolve_act(
 
     if has_chart and not _explicit_new_artifact(raw):
         picked = parse_chart_categories(raw)
+        if not picked and _CHART_KEEP_THEM.search(raw):
+            remembered_codes = chart_codes_from_text(last_section)
+            if remembered_codes:
+                picked = ("keep", remembered_codes)
         if picked:
             mode, names = picked
             shown = " и ".join(names)
@@ -2987,6 +3237,7 @@ def resolve_act(
                 op="filter_chart",
                 brief=mode,
                 items=names,
+                section=",".join(names),
                 say=f"Меняю график: {verb} {shown}.",
             )
 

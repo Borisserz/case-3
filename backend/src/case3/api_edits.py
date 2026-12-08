@@ -70,10 +70,11 @@ class ChartEditBody(BaseModel):
 
 
 class ChartPreviewBody(BaseModel):
-    """Local live preview (palette + type coerce). Style notes deferred to Apply."""
+    """Local live preview (palette + type + named hue). Other style notes wait for Apply."""
 
     palette: str | None = Field(default=None)
     chart_type: str | None = Field(default="")
+    style: str | None = Field(default="")
 
 
 class DiagramEditBody(BaseModel):
@@ -218,6 +219,7 @@ def preview_run_chart(
             chart_id,
             palette=body.palette,
             chart_type=body.chart_type,
+            style=body.style,
         )
     except ChartEditError as exc:
         raise HTTPException(400, detail=str(exc)) from exc

@@ -99,6 +99,7 @@ export function ChartEditSheet({
   const [previewError, setPreviewError] = useState<string | null>(null);
   const previewSeq = useRef(0);
   const sheetRef = useRef<HTMLDivElement>(null);
+  const styleLocked = chartType === "kpi";
   useFocusTrap(sheetRef, { active: open && trapFocus });
 
   useEffect(() => {
@@ -142,7 +143,7 @@ export function ChartEditSheet({
     });
   }, [open, palette, chartType, onDraftChange]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // G9: debounce preview → swap figure above (no second chart); style notes deferred to Apply
+  // G9: debounce preview → swap figure above; named hue paints live, other notes on Apply
   useEffect(() => {
     if (!open || !runId || !figureId) return;
     const seq = ++previewSeq.current;
@@ -155,7 +156,11 @@ export function ChartEditSheet({
             {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ palette, chart_type: chartType }),
+              body: JSON.stringify({
+                palette,
+                chart_type: chartType,
+                style: styleLocked ? "" : styleNotes.trim(),
+              }),
             },
           );
           if (seq !== previewSeq.current) return;
@@ -182,14 +187,13 @@ export function ChartEditSheet({
       })();
     }, 280);
     return () => window.clearTimeout(timer);
-  }, [open, runId, figureId, palette, chartType, onPreviewHtml]);
+  }, [open, runId, figureId, palette, chartType, styleNotes, styleLocked, onPreviewHtml]);
 
   if (!open) return null;
 
   const dirtyType = Boolean(initialType) && chartType !== initialType;
   const dirtyPalette =
     Boolean(initialPalette) && palette !== initialPalette && initialPalette !== "auto";
-  const styleLocked = chartType === "kpi";
 
   async function apply() {
     let warning = typeWarning;
@@ -336,7 +340,7 @@ export function ChartEditSheet({
         <p className="chart-edit-style-hint">
           {styleLocked
             ? "Для KPI-текста свободные стилевые правки пока не поддержаны: можно сменить тип графика или палитру."
-            : "Превью выше обновляется по типу и палитре; текст из этого поля применится по кнопке «Готово»."}
+            : "Цвет («красным») и тип/палитра — сразу в превью. Остальной текст («толще линии…») — по «Готово»."}
         </p>
       </section>
 
