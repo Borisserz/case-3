@@ -315,8 +315,9 @@ def table_block(rows: list[list[object | None]]) -> tuple[str, str | None]:
     return text, note
 
 
+# «Итог», «Итого», «Итоги» — but not «Итоговый».
 _TOTAL_LABEL = re.compile(
-    r"(?:^|\b)(?:итого|всего|промежуточн\w*\s+итог|в\s+том\s+числе|из\s+них|total|subtotal|grand\s+total|sum|сумма)(?!\w)",
+    r"(?:^|\b)(?:итог(?:о|и)?|всего|промежуточн\w*\s+итог|в\s+том\s+числе|из\s+них|total|subtotal|grand\s+total|sum|сумма)(?!\w)",
     re.IGNORECASE,
 )
 _YEAR_HEADER = re.compile(r"^(год|года|year|years)$", re.IGNORECASE)
@@ -733,6 +734,99 @@ def table_chart_series(markdown: str, focus: str = "") -> dict | None:
     return best
 
 
+def _is_section_heading(label: str) -> bool:
+    """All-caps band such as «ДОХОДЫ БЮДЖЕТА», not a payment line."""
+    letters = [ch for ch in label if ch.isalpha()]
+    return len(letters) >= 8 and all(ch.isupper() for ch in letters)
+
+
+def _sparse_detail_column(rows: list[list[str]], label_at: int) -> int | None:
+    """Text column filled where the label cell was left blank by a merged group."""
+    width = max(len(row) for row in rows)
+    best: tuple[int, int] | None = None
+    for col in range(width):
+        if col == label_at:
+            continue
+        hits = 0
+        for row in rows:
+            label = row[label_at].strip() if label_at < len(row) else ""
+            if label:
+                continue
+            cell = row[col].strip() if col < len(row) else ""
+            if cell and _cell_decimal(cell) is None:
+                hits += 1
+        if hits >= 2 and (best is None or hits > best[0]):
+            best = (hits, col)
+    return None if best is None else best[1]
+
+
+def _row_measures(
+    row: list[str],
+    picked: list[tuple[int, str, bool]],
+) -> list[Decimal] | None:
+    values: list[Decimal] = []
+    for col, _name, _percent in picked:
+        number = _cell_decimal(row[col].strip()) if col < len(row) else None
+        if number is None:
+            return None
+        values.append(number)
+    return values
+
+
+def _aggregate_sparse_groups(
+    data: list[list[str]],
+    label_at: int,
+    picked: list[tuple[int, str, bool]],
+) -> list[tuple[str, list[Decimal]]] | None:
+    """Sum leaf rows under a merged payment label. None for a flat table.
+
+    A pivot prints the payment once, then blank cells for the next regions,
+    then «Итог». Plotting only the filled label keeps the first region and
+    lets the grand total set the axis.
+    """
+    if any(percent for _col, _name, percent in picked):
+        return None
+    blanks = sum(
+        1
+        for row in data
+        if label_at >= len(row) or not row[label_at].strip()
+    )
+    if blanks < 2:
+        return None
+    detail_at = _sparse_detail_column(data, label_at)
+    if detail_at is None:
+        return None
+    buckets: dict[str, list[Decimal]] = {}
+    order: list[str] = []
+    current = ""
+    for row in data:
+        raw = row[label_at].strip() if label_at < len(row) else ""
+        if raw:
+            current = raw
+        if not current:
+            continue
+        detail = row[detail_at].strip() if detail_at < len(row) else ""
+        if not detail or _TOTAL_LABEL.search(detail):
+            continue
+        values = _row_measures(row, picked)
+        if values is None:
+            continue
+        if current not in buckets:
+            order.append(current)
+            buckets[current] = [Decimal(0)] * len(values)
+        for index, value in enumerate(values):
+            buckets[current][index] += value
+    points: list[tuple[str, list[Decimal]]] = []
+    for label in order:
+        values = buckets[label]
+        if all(value == 0 for value in values) and _is_section_heading(label):
+            continue
+        points.append((label, values))
+    if len(points) < 2:
+        return None
+    return points
+
+
 def _series_from_rows(
     title: str,
     rows: list[list[str]],
@@ -770,20 +864,20 @@ def _series_from_rows(
     if not pool:
         return None
     picked = _pick_chart_columns(pool, header, focus_words)
-    points: list[tuple[str, list[Decimal]]] = []
-    for row in data:
-        label = row[label_at].strip() if label_at < len(row) else ""
-        if not label:
-            continue
-        values: list[Decimal] = []
-        missing = False
-        for col, _name, _percent in picked:
-            number = _cell_decimal(row[col].strip()) if col < len(row) else None
-            if number is None:
-                missing = True
-                break
-            values.append(number)
-        if not missing:
+    grouped = _aggregate_sparse_groups(data, label_at, picked)
+    if grouped is not None:
+        points = grouped
+    else:
+        points = []
+        for row in data:
+            label = row[label_at].strip() if label_at < len(row) else ""
+            if not label:
+                continue
+            values = _row_measures(row, picked)
+            if values is None:
+                continue
+            if all(value == 0 for value in values) and _is_section_heading(label):
+                continue
             points.append((label, values))
     if len(points) < 2:
         return None
