@@ -49,6 +49,49 @@
   color: var(--muted);
 }
 
+/* Database rounds: the open header stays a quiet label.
+   The current sentence is the only loud line. */
+.thinking-fold.is-db.is-live .thinking-fold-title {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.thinking-fold.is-db:not(.is-open) .thinking-fold-title {
+  flex: 1;
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thinking-fold.is-db:not(.is-open) .thinking-fold-meta {
+  flex: none;
+}
+
+.thinking-fold.is-db .thinking-fold-list {
+  margin-top: 0.28rem;
+}
+
+.thinking-fold.is-db .thinking-fold-line {
+  padding-top: 0.34rem;
+  padding-bottom: 0.34rem;
+}
+
+.thinking-fold.is-db .thinking-fold-line.is-done {
+  color: color-mix(in srgb, var(--muted-2) 78%, transparent);
+}
+
+.thinking-fold.is-db .thinking-fold-line.is-active {
+  color: var(--ink);
+  font-size: 0.92rem;
+  font-weight: 450;
+}
+
+.thinking-fold.is-db .thinking-fold-line.is-done:not(:last-child)::before {
+  background: color-mix(in srgb, var(--primary) 42%, var(--border));
+}
+
 .thinking-fold-meta {
   flex: 1;
   min-width: 0;

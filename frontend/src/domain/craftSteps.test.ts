@@ -4,6 +4,7 @@ import {
   craftParentId,
   craftProgress,
   craftStepForStage,
+  databaseStepRows,
   spokenCraftRows,
   craftTemplate,
   effectiveCraftMode,
@@ -55,6 +56,31 @@ describe("craftSteps phase 2A", () => {
     assert.equal(charts.substeps?.length, 2);
     assert.equal(photos?.state, "skipped");
     assert.match(photos?.reason || "", /IMAGE/);
+  });
+
+  it("shows each database round as its own step", () => {
+    const rows = databaseStepRows(
+      [
+        { id: "db_1", label: "Думаю, где искать", status: "done" },
+        { id: "db_2", label: "Смотрю схему", status: "active" },
+        { id: "cht_01", label: "График 1", status: "done" },
+      ],
+      true,
+    );
+    assert.deepEqual(
+      rows.map((row) => [row.label, row.state]),
+      [
+        ["Думаю, где искать", "done"],
+        ["Смотрю схему", "active"],
+      ],
+    );
+    assert.equal(
+      databaseStepRows(
+        [{ id: "db_2", label: "Смотрю схему", status: "active" }],
+        false,
+      )[0]?.state,
+      "done",
+    );
   });
 
   it("hides the menu until the model speaks, then only the steps already started", () => {

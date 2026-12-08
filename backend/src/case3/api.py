@@ -1537,12 +1537,29 @@ def _bg_run_pipeline(
             question = current_turn_user_text(intent)
             logs = run_store.ROOT / "runs" / "logs" / run_id
             chat_direct = (output_mode or "").strip().lower() == "chat"
+            from case3.database_steps import DatabaseStepFeed
+            from case3.run_events import EVENTS
+
+            def _publish_db(step_id: str, status: str, label: str) -> None:
+                EVENTS.publish_stage(
+                    run_id, "database", detail=label, scope="pipeline"
+                )
+                EVENTS.publish_step(
+                    run_id,
+                    parent="source",
+                    step_id=step_id,
+                    status=status,
+                    label=label,
+                )
+
+            feed = DatabaseStepFeed(_publish_db)
             try:
                 answer = apply_database_source(
                     src_path,
                     question=question,
                     logs_dir=logs,
                     replace_source=not chat_direct,
+                    on_step=feed.push,
                 )
             except DatabaseAskError:
                 out = run_store.ROOT / "runs" / "out" / run_id
@@ -1563,6 +1580,8 @@ def _bg_run_pipeline(
                 _update_meta_on_error(out, _mut, logs_dir=logs)
                 EVENTS.publish_terminal(run_id, "error", error="База не ответила")
                 return
+            finally:
+                feed.close()
             if chat_direct:
                 from case3.run_meta import update_meta
                 def _stamp_answer(m: dict[str, Any]) -> None:

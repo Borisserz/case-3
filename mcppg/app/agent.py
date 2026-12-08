@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Awaitable, Callable
 from copy import deepcopy
 from typing import Any
 
@@ -83,7 +84,34 @@ async def _run_one_tool(
     return tc, name, args, payload, err
 
 
-async def ask(settings: Settings, mcp: PostgresMCP, message: str) -> dict[str, Any]:
+def _sql_hint(args: dict[str, Any]) -> str:
+    for key in ("sql", "query", "statement"):
+        value = args.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()[:500]
+    return ""
+
+
+async def _emit(
+    on_step: Callable[[dict[str, Any]], Awaitable[None] | None] | None,
+    payload: dict[str, Any],
+) -> None:
+    if on_step is None:
+        return
+    try:
+        result = on_step(payload)
+        if asyncio.iscoroutine(result):
+            await result
+    except Exception:
+        return
+
+
+async def ask(
+    settings: Settings,
+    mcp: PostgresMCP,
+    message: str,
+    on_step: Callable[[dict[str, Any]], Awaitable[None] | None] | None = None,
+) -> dict[str, Any]:
     if not settings.vision_api_key:
         raise RuntimeError("VISION_API_KEY is required for /ask")
     client_kwargs: dict[str, Any] = {"api_key": settings.vision_api_key}
@@ -98,7 +126,8 @@ async def ask(settings: Settings, mcp: PostgresMCP, message: str) -> dict[str, A
     ]
     trace: list[dict[str, Any]] = []
 
-    for _ in range(settings.agent_max_rounds):
+    for round_n in range(1, settings.agent_max_rounds + 1):
+        await _emit(on_step, {"event": "step", "kind": "think", "round": round_n})
         response = await client.chat.completions.create(
             model=settings.vision_model,
             messages=messages,
@@ -109,7 +138,19 @@ async def ask(settings: Settings, mcp: PostgresMCP, message: str) -> dict[str, A
         tool_calls = choice.tool_calls or []
 
         if not tool_calls:
+            await _emit(on_step, {"event": "step", "kind": "answer"})
             return {"answer": choice.content or "", "trace": trace}
+
+        calls: list[dict[str, str]] = []
+        for tc in tool_calls:
+            try:
+                raw_args = json.loads(tc.function.arguments or "{}")
+            except json.JSONDecodeError:
+                raw_args = {}
+            if not isinstance(raw_args, dict):
+                raw_args = {}
+            calls.append({"name": tc.function.name, "sql": _sql_hint(raw_args)})
+        await _emit(on_step, {"event": "step", "kind": "tools", "calls": calls})
 
         messages.append(
             {

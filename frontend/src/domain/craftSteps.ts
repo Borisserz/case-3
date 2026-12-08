@@ -292,6 +292,7 @@ export function craftProgress(
   const activeId = craftStepForStage(stage, mode);
   const subByParent = new Map<CraftStepId, CraftSubstep[]>();
   for (const s of opts.substeps || []) {
+    if (s.id.startsWith("db_")) continue;
     // Heuristic: cht_* → charts, fig_/usr_ → photos, else use first matching active
     const parent: CraftStepId =
       s.id.startsWith("cht_")
@@ -397,6 +398,21 @@ export function upsertCraftSubstep(
   if (i >= 0) out[i] = row;
   else out.push(row);
   return out;
+}
+
+/** Live database rounds. Each line is one real model step, never SQL. */
+export function databaseStepRows(
+  substeps: CraftSubstep[] | undefined,
+  live: boolean,
+): { id: string; label: string; state: "active" | "done" }[] {
+  const rows = (substeps || []).filter(
+    (step) => step.id.startsWith("db_") && step.label.trim(),
+  );
+  return rows.map((step) => ({
+    id: step.id,
+    label: step.label.trim(),
+    state: live && step.status === "active" ? "active" : "done",
+  }));
 }
 
 export function craftParentId(parent: string): CraftStepId | null {

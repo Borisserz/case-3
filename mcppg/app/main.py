@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.agent import ask
@@ -59,3 +63,41 @@ async def ask_endpoint(body: AskBody) -> Any:
         return await ask(get_settings(), _mcp(), body.message)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.post("/ask/stream")
+async def ask_stream(body: AskBody) -> StreamingResponse:
+    """Same ask loop. Each model round is one SSE event, then the answer."""
+    queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+
+    async def on_step(event: dict[str, Any]) -> None:
+        await queue.put(event)
+
+    async def worker() -> None:
+        try:
+            result = await ask(get_settings(), _mcp(), body.message, on_step=on_step)
+            await queue.put(
+                {
+                    "event": "done",
+                    "answer": result.get("answer"),
+                    "trace": result.get("trace") if isinstance(result.get("trace"), list) else [],
+                }
+            )
+        except Exception:
+            await queue.put({"event": "error"})
+        finally:
+            await queue.put(None)
+
+    async def gen() -> AsyncIterator[str]:
+        task = asyncio.create_task(worker())
+        try:
+            while True:
+                item = await queue.get()
+                if item is None:
+                    break
+                yield f"data: {json.dumps(item, ensure_ascii=False)}\n\n"
+        finally:
+            if not task.done():
+                task.cancel()
+
+    return StreamingResponse(gen(), media_type="text/event-stream")

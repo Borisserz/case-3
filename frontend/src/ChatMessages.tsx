@@ -388,7 +388,10 @@ export function ChatMessages({
                         text={m.lead || ""}
                         streaming={!m.text.trim() && m.streamingSummary}
                       />
-                    ) : !m.text.trim() ? (
+                    ) : !m.text.trim() &&
+                      !(m.craftSubsteps || []).some((step) =>
+                        step.id.startsWith("db_"),
+                      ) ? (
                       <p className="agent-wait">{m.waitLabel || "Отвечаю…"}</p>
                     ) : null}
                     <ThinkingFold

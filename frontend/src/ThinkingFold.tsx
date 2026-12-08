@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import {
+  databaseStepRows,
   effectiveCraftMode,
   spokenCraftRows,
   formatEtaSuffix,
@@ -105,8 +106,12 @@ export function ThinkingFold({
     substeps: craftSubsteps,
     frozen: craftFrozen,
   });
+  const spoken = Object.values(stageLines || {}).some((line) => line?.trim());
+  const dbRows = databaseStepRows(craftSubsteps, live && !craftFrozen);
+  const showDb = dbRows.length > 0 && !spoken;
   const activeCraft = craft.find((c) => c.state === "active");
-  const useCraft = craft.length > 0 && (live || Boolean(stage) || craftFrozen);
+  const useCraft =
+    !showDb && craft.length > 0 && (live || Boolean(stage) || craftFrozen);
   const activeSub = activeCraft?.substeps?.find((s) => s.status === "active");
   const hasFilm = craftFilm.length > 0;
 
@@ -115,8 +120,8 @@ export function ThinkingFold({
   }, [live]);
 
   useEffect(() => {
-    if (live && (lines.length || activeCraft || hasFilm)) setOpen(true);
-  }, [live, lines.length, activeCraft?.id, hasFilm]);
+    if (live && (lines.length || activeCraft || hasFilm || showDb)) setOpen(true);
+  }, [live, lines.length, activeCraft?.id, hasFilm, showDb]);
 
   useEffect(() => {
     if (!live) return;
@@ -125,10 +130,18 @@ export function ThinkingFold({
     return () => window.clearInterval(t);
   }, [live]);
 
-  if (!useCraft && !errorHint && !hasFilm && !craftRecap && (live || !lines.length))
+  if (
+    !useCraft &&
+    !showDb &&
+    !errorHint &&
+    !hasFilm &&
+    !craftRecap &&
+    (live || !lines.length)
+  )
     return null;
 
-  const n = useCraft ? craft.length : live ? 0 : lines.length;
+  const n = showDb ? dbRows.length : useCraft ? craft.length : live ? 0 : lines.length;
+  const activeDb = dbRows.find((row) => row.state === "active") || dbRows.at(-1);
   const shownSec = live
     ? tick
     : typeof elapsedSec === "number" && elapsedSec >= 0
@@ -159,16 +172,22 @@ export function ThinkingFold({
       : "";
   const title = craftFrozen
     ? "Остановлено"
-    : live
-      ? liveLabel ||
-        `${activeCraft?.label || "Выполняется"}${waitBit}${detailBit}${eta}`
-      : "Шаги";
+    : showDb
+      ? live && !open
+        ? activeDb?.label || "Смотрю базу"
+        : "База"
+      : live
+        ? liveLabel ||
+          `${activeCraft?.label || "Выполняется"}${waitBit}${detailBit}${eta}`
+        : "Шаги";
 
   return (
     <div
       className={`thinking-fold${open ? " is-open" : ""}${live ? " is-live" : ""}${
-        reduceMotion ? " is-reduced" : ""
-      }${craftFrozen ? " is-frozen" : ""}${className ? ` ${className}` : ""}`}
+        showDb ? " is-db" : ""
+      }${reduceMotion ? " is-reduced" : ""}${craftFrozen ? " is-frozen" : ""}${
+        className ? ` ${className}` : ""
+      }`}
     >
       <button
         type="button"
@@ -181,16 +200,18 @@ export function ThinkingFold({
         </span>
         <span className="thinking-fold-title">{title}</span>
         <span className="thinking-fold-meta">
-          {n > 0 ? (
-            <>
-              {n} {stepWord(n)}
-              {sec}
-            </>
-          ) : (
-            sec.replace(/^ · /, "") || null
-          )}
+          {showDb && live
+            ? sec.replace(/^ · /, "") || null
+            : n > 0
+              ? (
+                  <>
+                    {n} {stepWord(n)}
+                    {sec}
+                  </>
+                )
+              : sec.replace(/^ · /, "") || null}
         </span>
-        {live && !craftFrozen ? (
+        {live && !craftFrozen && !showDb ? (
           <span className="thinking-fold-live" aria-hidden>
             <svg
               className="thinking-fold-live-chevron"
@@ -237,7 +258,19 @@ export function ThinkingFold({
 
       {open ? (
         <ol className="thinking-fold-list">
-          {useCraft
+          {showDb
+            ? dbRows.map((step) => (
+                <li
+                  key={step.id}
+                  className={`thinking-fold-line is-${step.state}`}
+                >
+                  <span className="thinking-fold-mark" aria-hidden>
+                    {markFor(step.state, { animate: !craftFrozen })}
+                  </span>
+                  <span className="thinking-fold-text">{step.label}</span>
+                </li>
+              ))
+            : useCraft
             ? craft.map((step) => (
                 <li
                   key={step.id}

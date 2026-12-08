@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -18,8 +19,11 @@ def apply_database_source(
     logs_dir: Path,
     replace_source: bool = True,
     transport: httpx.BaseTransport | None = None,
+    on_step: Callable[[str], None] | None = None,
 ) -> str:
-    answer, trace = fetch_database_answer(question, transport=transport)
+    answer, trace = fetch_database_answer(
+        question, transport=transport, on_step=on_step
+    )
     if replace_source:
         src_path.write_text(answer, encoding="utf-8")
     logs_dir.mkdir(parents=True, exist_ok=True)
