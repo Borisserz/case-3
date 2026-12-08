@@ -1860,7 +1860,7 @@ async def api_dashboard_parse(
 async def api_source_ingest(
     file: UploadFile = File(...),
 ) -> JSONResponse:
-    """Born-digital PDF/DOCX/TXT/RTF → silent extract + optional PDF preview."""
+    """Born-digital PDF/DOCX/XLSX/TXT/RTF → silent extract + optional PDF preview."""
     name = Path(file.filename or "upload.bin").name
     raw = await file.read()
     if not raw:
@@ -1944,6 +1944,10 @@ def api_source_original(ingest_id: str) -> FileResponse:
         media = (
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         )
+    elif suf == ".xlsx":
+        media = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    elif suf == ".xlsm":
+        media = "application/vnd.ms-excel.sheet.macroEnabled.12"
     elif suf in {".md", ".markdown"}:
         media = "text/markdown; charset=utf-8"
     elif suf == ".txt":

@@ -19,6 +19,18 @@ describe("isOfficeSourceFile", () => {
       ),
       true,
     );
+    assert.equal(
+      isOfficeSourceFile(
+        new File([""], "sales.xlsx", {
+          type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        }),
+      ),
+      true,
+    );
+    assert.equal(
+      isOfficeSourceFile(new File([""], "sales.xlsm", { type: "" })),
+      true,
+    );
   });
 
   it("rejects plain images and txt", () => {

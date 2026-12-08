@@ -224,7 +224,7 @@ export function ChatComposer({
             ref={fileRef}
             className="composer-file-input"
             type="file"
-            accept=".txt,.md,.pdf,.docx,.doc,.docm,.rtf,text/plain,text/markdown,application/pdf,image/png,image/jpeg,.png,.jpg,.jpeg"
+            accept=".txt,.md,.pdf,.docx,.doc,.docm,.rtf,.xlsx,.xlsm,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,image/png,image/jpeg,.png,.jpg,.jpeg"
             multiple
             onChange={(e) => {
               const files = takeInputFiles(e.target);
@@ -252,7 +252,7 @@ export function ChatComposer({
                 const hasMediaOrDoc = Array.from(files).some(
                   (f) =>
                     /^image\//.test(f.type) ||
-                    /\.(txt|md|pdf|docx|docm|doc|rtf|png|jpe?g)$/i.test(
+                    /\.(txt|md|pdf|docx|docm|doc|rtf|xlsx|xlsm|png|jpe?g)$/i.test(
                       f.name,
                     ) ||
                     f.type === "text/plain" ||

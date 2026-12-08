@@ -136,18 +136,22 @@ export function useSourceIngest({
           void (async () => {
             try {
               const out = await ingestOfficeSource(f);
+              const asText = out.view_mode === "text";
               applySourceDraft(
                 {
                   title: out.filename,
                   text: out.markdown,
                   fileName: out.filename,
-                  viewMode: "document",
-                  previewUrl: out.preview_url || null,
+                  viewMode: asText ? "text" : "document",
+                  previewUrl: asText ? null : out.preview_url || null,
                   originalUrl: out.original_url || null,
                   ingestId: out.ingest_id,
                   format: out.format,
                 },
-                out.warnings?.[0] || `Документ: ${out.filename}`,
+                out.warnings?.[0] ||
+                  (asText
+                    ? `Таблица: ${out.filename}`
+                    : `Документ: ${out.filename}`),
               );
             } catch (err) {
               showToast(

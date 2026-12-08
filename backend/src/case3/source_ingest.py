@@ -3,6 +3,7 @@
 Primary extractors (desk-light):
 - TXT/MD — decode
 - DOCX — python-docx (already in case-3)
+- XLSX/XLSM — openpyxl, every filled cell, no row/column cut
 - PDF — pypdfium2 text layer + triage gate
 - DOC/RTF — LibreOffice → DOCX when soffice present
 
@@ -16,13 +17,16 @@ import re
 import tempfile
 import warnings
 from dataclasses import dataclass, field
+from datetime import date, datetime
 from pathlib import Path
 from typing import Iterator, Literal
 
 from case3.pdf_table_quality import looks_like_shredded_table_markdown
 from case3.pdf_text_gate import PdfPageWarning, triage_pdf
 
-SupportedFormat = Literal["txt", "md", "pdf", "docx", "doc", "docm", "rtf"]
+SupportedFormat = Literal[
+    "txt", "md", "pdf", "docx", "doc", "docm", "rtf", "xlsx", "xlsm"
+]
 
 _EXT_MAP: dict[str, SupportedFormat] = {
     ".txt": "txt",
@@ -33,6 +37,8 @@ _EXT_MAP: dict[str, SupportedFormat] = {
     ".doc": "doc",
     ".docm": "docm",
     ".rtf": "rtf",
+    ".xlsx": "xlsx",
+    ".xlsm": "xlsm",
 }
 
 _IMAGE_EXT = frozenset(
@@ -103,7 +109,7 @@ def detect_source_format(path: Path | str) -> SupportedFormat:
     if fmt is None:
         raise UnsupportedSourceFormatError(
             f"Формат «{suffix or 'без расширения'}» не поддерживается. "
-            "Нужны: .pdf, .docx, .doc, .rtf, .txt, .md"
+            "Нужны: .pdf, .docx, .doc, .rtf, .txt, .md, .xlsx, .xlsm"
         )
     return fmt
 
@@ -127,6 +133,9 @@ def file_to_markdown(
         md = _docx_to_markdown(path)
     elif fmt in {"doc", "rtf", "docm"}:
         md = _legacy_office_to_markdown(path, fmt)
+    elif fmt in {"xlsx", "xlsm"}:
+        md, sheet_warns = _xlsx_to_markdown(path)
+        warns.extend(sheet_warns)
     else:  # pragma: no cover
         raise UnsupportedSourceFormatError(f"unexpected format {fmt}")
 
@@ -231,6 +240,165 @@ def _table_to_markdown(table: object) -> str:
         rows.append([" ".join((cell.text or "").split()) for cell in row.cells])
     block, _note = table_block(rows)
     return block
+
+
+def _xlsx_to_markdown(path: Path) -> tuple[str, list[str]]:
+    """Every filled cell of every sheet. No row or column cap.
+
+    Formula cells prefer the cached number Excel saved. A formula with no
+    cache is kept as text and counted in the warning.
+    """
+    try:
+        from openpyxl import load_workbook
+    except ImportError as exc:
+        raise IngestDependencyError(
+            "openpyxl не установлен. На desk: uv pip install -r requirements.txt"
+        ) from exc
+    try:
+        formulas = load_workbook(path, data_only=False, read_only=False)
+        cached = load_workbook(path, data_only=True, read_only=False)
+    except Exception as exc:
+        raise SourceIngestError(
+            "Не удалось прочитать Excel. Нужен файл .xlsx или .xlsm.",
+            code="bad_xlsx",
+        ) from exc
+    parts: list[str] = []
+    uncached = 0
+    try:
+        for name in formulas.sheetnames:
+            grid, missed = _sheet_grid(formulas[name], cached[name])
+            uncached += missed
+            if not grid:
+                continue
+            title = " ".join((name or "Лист").split()) or "Лист"
+            parts.append(f"## {title}\n\n{_grid_markdown(grid)}")
+    finally:
+        formulas.close()
+        cached.close()
+    warns: list[str] = []
+    if uncached:
+        warns.append(
+            f"Формулы без сохранённого значения: {uncached}. "
+            "Откройте файл в Excel и сохраните ещё раз, чтобы в Source попали числа."
+        )
+    return ("\n\n".join(parts) + "\n") if parts else "", warns
+
+
+def _sheet_grid(formula_ws: object, value_ws: object) -> tuple[list[list[str]], int]:
+    """Bounding box of cells that actually hold a value. Empty padding is dropped."""
+    cells = getattr(formula_ws, "_cells", {})
+    occupied: list[tuple[int, int]] = []
+    for (row, col), cell in cells.items():
+        raw = cell.value
+        if raw is None:
+            continue
+        if isinstance(raw, str) and not raw.strip():
+            continue
+        occupied.append((row, col))
+    if not occupied:
+        return [], 0
+    min_r = min(row for row, _col in occupied)
+    max_r = max(row for row, _col in occupied)
+    min_c = min(col for _row, col in occupied)
+    max_c = max(col for _row, col in occupied)
+    value_cells = getattr(value_ws, "_cells", {})
+    missed = 0
+    grid: list[list[str]] = []
+    for row in range(min_r, max_r + 1):
+        line: list[str] = []
+        for col in range(min_c, max_c + 1):
+            formula_cell = cells.get((row, col))
+            text, uncached = _excel_cell_text(formula_cell, value_cells.get((row, col)))
+            if uncached:
+                missed += 1
+            line.append(text)
+        grid.append(line)
+    return _trim_blank_edges(grid), missed
+
+
+def _excel_cell_text(formula_cell: object | None, value_cell: object | None) -> tuple[str, bool]:
+    raw = getattr(formula_cell, "value", None) if formula_cell is not None else None
+    cached = getattr(value_cell, "value", None) if value_cell is not None else None
+    fmt = str(getattr(formula_cell, "number_format", "") or "")
+    missed = False
+    if isinstance(raw, str) and raw.startswith("="):
+        if cached is None or (isinstance(cached, str) and cached.startswith("=")):
+            missed = True
+            return _escape_md_cell(raw), True
+        return _format_excel_value(cached, fmt), False
+    return _format_excel_value(raw, fmt), missed
+
+
+def _format_excel_value(value: object, fmt: str) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, datetime):
+        if value.hour or value.minute or value.second or value.microsecond:
+            return value.strftime("%Y-%m-%d %H:%M")
+        return value.strftime("%Y-%m-%d")
+    if isinstance(value, date):
+        return value.strftime("%Y-%m-%d")
+    if isinstance(value, (int, float)) and "%" in fmt:
+        pct = float(value) * 100
+        if abs(pct - round(pct)) < 1e-6:
+            return f"{int(round(pct))}%"
+        text = f"{pct:.6f}".rstrip("0").rstrip(".")
+        return f"{text}%"
+    if isinstance(value, float):
+        if abs(value) < 1e15 and abs(value - round(value)) < 1e-6:
+            return str(int(round(value)))
+        text = f"{value:.12f}".rstrip("0").rstrip(".")
+        return _escape_md_cell(text)
+    if isinstance(value, int):
+        return str(value)
+    return _escape_md_cell(str(value))
+
+
+def _escape_md_cell(text: str) -> str:
+    flat = " ".join(text.replace("\r\n", " ").replace("\n", " ").replace("\t", " ").split())
+    return flat.replace("|", "\\|")
+
+
+def _trim_blank_edges(grid: list[list[str]]) -> list[list[str]]:
+    def row_empty(row: list[str]) -> bool:
+        return all(not cell.strip() for cell in row)
+
+    while grid and row_empty(grid[0]):
+        grid.pop(0)
+    while grid and row_empty(grid[-1]):
+        grid.pop()
+    if not grid:
+        return []
+
+    def col_empty(index: int) -> bool:
+        return all(index >= len(row) or not row[index].strip() for row in grid)
+
+    while grid and grid[0] and col_empty(0):
+        for row in grid:
+            if row:
+                row.pop(0)
+    while grid and grid[0] and col_empty(len(grid[0]) - 1):
+        for row in grid:
+            if row:
+                row.pop()
+    return [row for row in grid if row]
+
+
+def _grid_markdown(grid: list[list[str]]) -> str:
+    width = max(len(row) for row in grid)
+    def fmt(row: list[str]) -> str:
+        cells = row + [""] * (width - len(row))
+        return "| " + " | ".join(cells) + " |"
+
+    lines = [
+        fmt(grid[0]),
+        "| " + " | ".join("---" for _ in range(width)) + " |",
+    ]
+    for row in grid[1:]:
+        lines.append(fmt(row))
+    return "\n".join(lines)
 
 
 def _pdf_to_markdown(path: Path) -> tuple[str, list[str]]:

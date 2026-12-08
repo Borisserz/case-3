@@ -5,6 +5,8 @@ import { formatApiDetailError } from "./runHelpers";
 export const OFFICE_SOURCE_RE =
   /\.(pdf|docx|docm|doc|rtf)$/i;
 
+const SPREADSHEET_SOURCE_RE = /\.(xlsx|xlsm)$/i;
+
 export type OfficeIngestResponse = {
   markdown: string;
   text?: string;
@@ -18,7 +20,9 @@ export type OfficeIngestResponse = {
 };
 
 export function isOfficeSourceFile(file: File): boolean {
-  if (OFFICE_SOURCE_RE.test(file.name)) return true;
+  if (OFFICE_SOURCE_RE.test(file.name) || SPREADSHEET_SOURCE_RE.test(file.name)) {
+    return true;
+  }
   const t = (file.type || "").toLowerCase();
   return (
     t === "application/pdf" ||
@@ -26,7 +30,9 @@ export function isOfficeSourceFile(file: File): boolean {
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
     t === "application/msword" ||
     t === "application/rtf" ||
-    t === "text/rtf"
+    t === "text/rtf" ||
+    t === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ||
+    t === "application/vnd.ms-excel.sheet.macroenabled.12"
   );
 }
 

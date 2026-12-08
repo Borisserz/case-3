@@ -23,4 +23,14 @@ describe("paperclipAction", () => {
       "office",
     );
   });
+
+  it("sends an xlsx through office ingest into Source", () => {
+    assert.equal(
+      paperclipAction({
+        name: "sales.xlsx",
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      }),
+      "office",
+    );
+  });
 });
