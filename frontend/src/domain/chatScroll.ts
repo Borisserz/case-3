@@ -40,6 +40,42 @@ export function nextStickOnScroll(
   return { stick: true, scrollTop: metrics.scrollTop };
 }
 
+/** Park a streaming table header above the composer.
+ * Only moves the scroll when the header sits lower than that line.
+ * Rows added under it must not drag the header up the thread. */
+export function nextScrollTopForTableHeader(
+  scrollTop: number,
+  headerTopInView: number,
+  viewHeight: number,
+  bottomPad: number,
+): number {
+  const limit = Math.max(48, viewHeight - Math.max(0, bottomPad));
+  if (headerTopInView <= limit) return scrollTop;
+  return scrollTop + (headerTopInView - limit);
+}
+
+/** A photo extract snaps the whole grid in one paint, after the streaming
+ * caret is already off. If that message has a header on screen, keep the
+ * scroll offset. Pinning to the thread bottom is only for a message with
+ * no table. */
+export function scrollTopAfterMessageGrowth(args: {
+  scrollTop: number;
+  scrollHeight: number;
+  clientHeight: number;
+  bottomPad: number;
+  headerTopInView: number | null;
+}): number {
+  if (args.headerTopInView == null) {
+    return Math.max(0, args.scrollHeight - args.clientHeight);
+  }
+  return nextScrollTopForTableHeader(
+    args.scrollTop,
+    args.headerTopInView,
+    args.clientHeight,
+    args.bottomPad,
+  );
+}
+
 export function stepSmoothScroll(
   currentTop: number,
   targetTop: number,

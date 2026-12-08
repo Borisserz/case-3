@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   computeScrollGap,
+  nextScrollTopForTableHeader,
+  scrollTopAfterMessageGrowth,
   nextStickOnScroll,
   nextStickOnWheel,
   stepSmoothScroll,
@@ -39,6 +41,36 @@ describe("chatScroll", () => {
       940,
     );
     assert.equal(atBottom.stick, true);
+  });
+
+  it("scrolls a low table header up to the composer line and then leaves it", () => {
+    const parked = nextScrollTopForTableHeader(1000, 600, 640, 160);
+    assert.equal(parked, 1120);
+    const again = nextScrollTopForTableHeader(parked, 480, 640, 160);
+    assert.equal(again, parked);
+  });
+
+  it("does not pull a header that is already on screen down to the bottom", () => {
+    assert.equal(nextScrollTopForTableHeader(40, 120, 640, 160), 40);
+  });
+
+  it("keeps a visible table header still when a photo extract grows the thread", () => {
+    const stayed = scrollTopAfterMessageGrowth({
+      scrollTop: 251,
+      scrollHeight: 1193,
+      clientHeight: 648,
+      bottomPad: 152,
+      headerTopInView: 400,
+    });
+    assert.equal(stayed, 251);
+    const pinned = scrollTopAfterMessageGrowth({
+      scrollTop: 251,
+      scrollHeight: 1193,
+      clientHeight: 648,
+      bottomPad: 152,
+      headerTopInView: null,
+    });
+    assert.equal(pinned, 545);
   });
 
   it("converges smoothly toward targetTop without overshooting", () => {

@@ -14,6 +14,7 @@ import {
   computeScrollGap,
   nextStickOnScroll,
   nextStickOnWheel,
+  scrollTopAfterMessageGrowth,
   stepSmoothScroll,
 } from "../domain/chatScroll";
 import type { Msg, RunResult } from "../domain/liberTypes";
@@ -28,6 +29,13 @@ type Deps = {
   stickBottom: MutableRefObject<boolean>;
   setHasStoredReport: Dispatch<SetStateAction<boolean>>;
 };
+
+function lastMessageTableHeader(el: HTMLElement): HTMLElement | null {
+  const messages = el.querySelectorAll(":scope > .msg");
+  const last = messages[messages.length - 1];
+  const header = last?.querySelector("thead");
+  return header instanceof HTMLElement ? header : null;
+}
 
 export function useChatChrome({
   chatTitle,
@@ -69,18 +77,44 @@ export function useChatChrome({
     [msgs.length, stickBottom],
   );
 
+  const applyScrollTop = useCallback(
+    (el: HTMLDivElement, targetTop: number) => {
+      if (Math.abs(targetTop - el.scrollTop) <= 1) return;
+      stopScrollLoop();
+      programmaticScrollRef.current = true;
+      ignoreScrollUntilRef.current = performance.now() + 48;
+      el.scrollTop = targetTop;
+      lastScrollTopRef.current = el.scrollTop;
+      programmaticScrollRef.current = false;
+    },
+    [stopScrollLoop],
+  );
+
   const pinToBottom = useCallback(() => {
     const el = messagesRef.current;
     if (!el || !stickBottom.current) return;
-    const targetTop = Math.max(0, el.scrollHeight - el.clientHeight);
-    if (Math.abs(targetTop - el.scrollTop) <= 1) return;
-    stopScrollLoop();
-    programmaticScrollRef.current = true;
-    ignoreScrollUntilRef.current = performance.now() + 48;
-    el.scrollTop = targetTop;
-    lastScrollTopRef.current = el.scrollTop;
-    programmaticScrollRef.current = false;
-  }, [messagesRef, stickBottom, stopScrollLoop]);
+    const header = lastMessageTableHeader(el);
+    const pad = Number.parseFloat(getComputedStyle(el).paddingBottom) || 0;
+    const headerTop = header
+      ? header.getBoundingClientRect().top - el.getBoundingClientRect().top
+      : null;
+    applyScrollTop(
+      el,
+      scrollTopAfterMessageGrowth({
+        scrollTop: el.scrollTop,
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+        bottomPad: pad,
+        headerTopInView: headerTop,
+      }),
+    );
+    // The grid is taller than the thread. Following its bottom would
+    // slide the header up on every row of a photo extract.
+    if (header && computeScrollGap(el) > 64) {
+      stickBottom.current = false;
+      syncScrollBottomFlag(el);
+    }
+  }, [applyScrollTop, messagesRef, stickBottom, syncScrollBottomFlag]);
 
   const startSmoothFollow = useCallback(
     (instant = false) => {
@@ -268,9 +302,11 @@ export function useChatChrome({
       };
     }
 
-    if (stickBottom.current) {
-      // Backup if the pre-paint pin missed this commit. Still instant:
-      // a damped catch-up is the jerk after a table lands in one shot.
+    if (stickBottom.current && el && lastMessageTableHeader(el)) {
+      // Same header park as the pre-paint pin. Following the table bottom
+      // after paint is the jump the user sees on the header row.
+      pinToBottom();
+    } else if (stickBottom.current) {
       startSmoothFollow(true);
     } else if (el) {
       syncScrollBottomFlag(el);
@@ -281,6 +317,7 @@ export function useChatChrome({
     messagesRef,
     bottomRef,
     stickBottom,
+    pinToBottom,
     startSmoothFollow,
     stopScrollLoop,
     syncScrollBottomFlag,

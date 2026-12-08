@@ -15,6 +15,11 @@
   padding: 1.35rem 1rem 9.5rem;
   scroll-padding-bottom: 10.5rem;
 }
+/* A photo extract inserts the grid after the caret class is gone.
+   Anchoring would then keep the thread end still and slide the header. */
+.messages:has(.msg-table) {
+  overflow-anchor: none;
+}
 
 .messages-end-anchor {
   height: 1px;
