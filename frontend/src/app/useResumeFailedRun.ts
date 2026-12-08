@@ -108,7 +108,7 @@ async (botMsgId: string, runId: string) => {
                   text: visible,
                   pending: true,
                   streamingSummary: true,
-                  streamTyping: meta?.draining ?? answerPacer.isDraining(),
+                  streamTyping: meta ? !meta.textClosed : true,
                 }
               : msg,
           ),

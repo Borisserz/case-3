@@ -563,7 +563,7 @@ async (override?: string, quiet?: { sourceText: string; outputMode: "chat"; titl
                 text: visible,
                 pending: true,
                 streamingSummary: true,
-                streamTyping: meta?.draining ?? answerPacer.isDraining(),
+                streamTyping: meta ? !meta.textClosed : true,
                 pendingStage: latestStage || msg.pendingStage,
                 pendingDetail: latestDetail,
               };

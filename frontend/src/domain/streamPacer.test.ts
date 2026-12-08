@@ -393,6 +393,38 @@ describe("streamPacer", () => {
     assert.equal(pacer.getVisible(), text);
   });
 
+  it("does not close the answer while a table is held, so the wait row stays out of the table slot", async () => {
+    const clock = makeManualClock();
+    const closed: boolean[] = [];
+    const pacer = createStreamPacer({
+      baseCps: 400,
+      onUpdate: (_v, meta) => {
+        if (meta) closed.push(meta.textClosed);
+      },
+      now: clock.now,
+      scheduleFrame: clock.scheduleFrame,
+      cancelFrame: clock.cancelFrame,
+    });
+
+    pacer.pushTarget("Пауза.");
+    for (let i = 0; i < 30 && pacer.isDraining(); i += 1) clock.step(30);
+    assert.equal(pacer.getVisible(), "Пауза.");
+    assert.equal(closed.at(-1), false);
+
+    pacer.pushTarget("Пауза.\n\n| Регион | Факт |\n| --- | --- |\n| Минск | 184");
+    for (let i = 0; i < 20; i += 1) clock.step(30);
+    assert.equal(pacer.getVisible().includes("| Регион"), false);
+    assert.equal(closed.some(Boolean), false);
+    assert.equal(closed.at(-1), false);
+
+    const done = pacer.markDone(
+      "Пауза.\n\n| Регион | Факт |\n| --- | --- |\n| Минск | 184 520 |\n\nИтог.",
+    );
+    for (let i = 0; i < 40 && pacer.isDraining(); i += 1) clock.step(30);
+    await done;
+    assert.equal(closed.at(-1), true);
+  });
+
   it("reports draining=true while typing and draining=false when caught up", async () => {
     const clock = makeManualClock();
     const states: boolean[] = [];

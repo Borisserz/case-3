@@ -2,6 +2,8 @@
 
 export type StreamPacerUpdateMeta = {
   draining: boolean;
+  /** The answer will not grow. Only then may the visual wait use the slot under the text. */
+  textClosed: boolean;
 };
 
 export type StreamPacerOptions = {
@@ -241,6 +243,7 @@ export function createStreamPacer(opts: StreamPacerOptions): StreamPacer {
   let floatRevealed = 0;
   let lastEmit = "";
   let lastDraining: boolean | null = null;
+  let lastTextClosed: boolean | null = null;
   let done = false;
   let stopped = false;
   let rafId: number | null = null;
@@ -256,10 +259,12 @@ export function createStreamPacer(opts: StreamPacerOptions): StreamPacer {
   };
 
   const emitIfChanged = (next: string, draining = floatRevealed < target.length) => {
-    if (next === lastEmit && draining === lastDraining) return;
+    const textClosed = done && next === target;
+    if (next === lastEmit && draining === lastDraining && textClosed === lastTextClosed) return;
     lastEmit = next;
     lastDraining = draining;
-    opts.onUpdate(next, { draining });
+    lastTextClosed = textClosed;
+    opts.onUpdate(next, { draining, textClosed });
   };
 
   const cancelScheduled = () => {
@@ -317,7 +322,11 @@ export function createStreamPacer(opts: StreamPacerOptions): StreamPacer {
       rowHoldUntilTs = ts + rowDelayMs;
     } else if (step.tableAction === "hold") {
       floatRevealed = end;
-      emitIfChanged(target.slice(0, end), false);
+      // The table is still part of this answer. Reporting a pause here
+      // mounts the visual wait in the slot the grid is about to take,
+      // and that row jumps up and down. It only shows if the table
+      // stays open across a paint, so the jerk is intermittent.
+      emitIfChanged(target.slice(0, end), true);
       lastTs = null;
       return;
     } else {
