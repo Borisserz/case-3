@@ -421,6 +421,14 @@
   border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
 }
 
+.msg.bot .msg-md .msg-table {
+  /* Equal columns from the header count. Auto layout was widening the
+     header cells as each body row arrived, so the header row jumped. */
+  width: 100%;
+  min-width: calc(var(--msg-cols, 2) * 6.75rem);
+  table-layout: fixed;
+}
+
 .msg-md .msg-table {
   width: 100%;
   border-collapse: collapse;
@@ -441,6 +449,15 @@
   font-weight: 600;
   color: var(--muted);
   white-space: nowrap;
+}
+
+.msg.bot .msg-md .msg-table th,
+.msg.bot .msg-md .msg-table td {
+  overflow-wrap: anywhere;
+}
+
+.msg.bot .msg-md .msg-table th {
+  white-space: normal;
 }
 
 .msg-table-wrap * {
@@ -776,6 +793,13 @@
   font-weight: 600;
   color: color-mix(in srgb, var(--ink) 94%, var(--primary));
 }
+.msg.bot .msg-md.is-streaming,
+.msg.bot .msg-md.is-streaming .msg-md-block {
+  /* Stick-to-bottom owns the scroll offset. Anchoring this block moved
+     the table header on every token of the line under the grid. */
+  overflow-anchor: none;
+}
+
 .msg-md.is-streaming .msg-md-block:not(:has(.msg-table-wrap)) {
   animation: md-block-soft 0.22s var(--ease-out) both;
 }

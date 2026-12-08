@@ -2,16 +2,6 @@
 
 import { memo } from "react";
 
-/** Fast non-crypto hash for React keys — avoids index-only keys that cause layout jumps. */
-function hashStr(s: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = (h * 16777619) >>> 0;
-  }
-  return h;
-}
-
 export function escapeHtml(s: string): string {
   return s
     .replace(/&/g, "&amp;")
@@ -71,7 +61,7 @@ function renderTables(src: string): string {
         })
         .join("");
       out.push(
-        `<div class="msg-table-wrap"><table class="msg-table"><thead><tr>${th}</tr></thead><tbody>${body}</tbody></table></div>`,
+        `<div class="msg-table-wrap"><table class="msg-table" style="--msg-cols:${head.length}"><thead><tr>${th}</tr></thead><tbody>${body}</tbody></table></div>`,
       );
       continue;
     }
@@ -103,8 +93,16 @@ export function stabilizeStreamingMd(raw: string): string {
   if (fenceCount % 2 === 1) {
     return `${text}\n\`\`\``;
   }
-  // Hide incomplete trailing pipe rows or unconfirmed header lines so raw pipes don't flicker as text.
+  // Hide incomplete trailing pipe rows or an unconfirmed header.
+  // A trailing newline is its own empty line — ignore it, or the header
+  // stays on screen as raw pipes and then becomes a table a moment later.
+  // Once the separator is present, keep the header. Removing it again
+  // while the first cell is still typing unmounts the grid and the
+  // header row jumps.
   const lines = text.split("\n");
+  while (lines.length > 0 && lines[lines.length - 1].trim() === "") {
+    lines.pop();
+  }
   while (lines.length > 0) {
     const last = lines[lines.length - 1];
     const prev = lines.length >= 2 ? lines[lines.length - 2] : "";
@@ -114,14 +112,6 @@ export function stabilizeStreamingMd(raw: string): string {
     }
     if (isTableRow(last) && !isTableSep(last) && !isTableSep(prev) && !isTableRow(prev)) {
       lines.pop();
-      continue;
-    }
-    // Hide a complete header row that doesn't yet have a separator below it —
-    // otherwise renderTables will flip it from a <p> to a <table> as soon as
-    // the separator arrives, causing a block-count change and a layout jump.
-    if (isTableSep(last) && lines.length >= 2 && isTableRow(lines[lines.length - 2])) {
-      // sep present but no data row yet — hide header + sep
-      lines.splice(lines.length - 2, 2);
       continue;
     }
     break;
@@ -173,10 +163,18 @@ function highlightQueryHtml(html: string, query: string): string {
 const TABLE_BLOCK_RE =
   /(<div class="msg-table-wrap"><table[\s\S]*?<\/table><\/div>)/;
 
-/** Table blocks keep a stable key while rows or the sentence after them change. */
-export function markdownBlockKey(html: string, tableOrdinal: number): string {
+/**
+ * Tables keep an ordinal key so a new row replaces inner HTML.
+ * Other blocks keep their position. A content hash remounts the sentence
+ * under the grid on every token and the header above it jumps.
+ */
+export function markdownBlockKey(
+  html: string,
+  index: number,
+  tableOrdinal = 0,
+): string {
   if (html.startsWith('<div class="msg-table-wrap">')) return `t${tableOrdinal}`;
-  return `h${hashStr(html)}`;
+  return `p${index}`;
 }
 
 function classifyChunkPart(part: string): string {
@@ -268,15 +266,10 @@ export function MsgMarkdown({
     >
       {(() => {
         let tableOrdinal = 0;
-        return blocks.map((html) => {
+        return blocks.map((html, index) => {
           const isTable = html.startsWith('<div class="msg-table-wrap">');
-          const key = markdownBlockKey(html, isTable ? tableOrdinal++ : 0);
-          return (
-            // Paragraphs keep a content key so a table inserted between them
-            // does not remount the prose. The table itself keeps an ordinal key
-            // so growing rows replace inner HTML instead of tearing the grid down.
-            <MdBlock key={key} html={html} />
-          );
+          const key = markdownBlockKey(html, index, isTable ? tableOrdinal++ : 0);
+          return <MdBlock key={key} html={html} />;
         });
       })()}
     </div>

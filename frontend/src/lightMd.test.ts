@@ -21,7 +21,7 @@ test("a glued numbered conclusion becomes separate paragraphs", () => {
 test("tables wrap in scrollable container and query highlight never touches HTML tags", () => {
   const md = "| Поле | Описание |\n| --- | --- |\n| table | строка class |\n";
   const html = renderLightMd(md, "table");
-  assert.match(html, /<div class="msg-table-wrap"><table class="msg-table">/);
+  assert.match(html, /<div class="msg-table-wrap"><table class="msg-table" style="--msg-cols:2">/);
   assert.match(html, /<\/table><\/div>/);
   assert.match(html, /<mark class="src-hit">table<\/mark>/);
   // Attribute class="msg-table" must stay intact!
@@ -58,8 +58,11 @@ test("a table stays its own block while the sentence after it is still streaming
   assert.doesNotMatch(blocks[1], /Итог/);
   assert.match(blocks[2], /Итог растёт/);
   const grown = renderLightMdBlocks(`${md} дальше`);
-  assert.equal(markdownBlockKey(blocks[1], 0), markdownBlockKey(grown[1], 0));
-  assert.notEqual(markdownBlockKey(blocks[2], 0), markdownBlockKey(grown[2], 0));
+  assert.equal(markdownBlockKey(blocks[1], 1, 0), markdownBlockKey(grown[1], 1, 0));
+  // The sentence under the grid grows every token. Its key stays, so React
+  // does not destroy that node and yank the header above it.
+  assert.equal(markdownBlockKey(blocks[2], 2, 0), markdownBlockKey(grown[2], 2, 0));
+  assert.notEqual(markdownBlockKey(blocks[0], 0, 0), markdownBlockKey(blocks[2], 2, 0));
 });
 
 test("a table row without a closing pipe still joins the table", () => {
@@ -83,5 +86,17 @@ test("stabilizeStreamingMd hides partial table rows and unconfirmed headers duri
   assert.equal(
     stabilizeStreamingMd("Итоги\n\n| Регион | Факт |\n| ---"),
     "Итоги",
+  );
+  // A finished header line usually arrives with the newline already on it.
+  // The blank tail must not leave raw pipes on screen. Once the separator
+  // is complete, the header stays — dropping it again yanks the grid.
+  assert.equal(stabilizeStreamingMd("Итоги\n\n| Регион | Факт |\n"), "Итоги");
+  assert.equal(
+    stabilizeStreamingMd("Итоги\n\n| Регион | Факт |\n| --- | --- |\n"),
+    "Итоги\n\n| Регион | Факт |\n| --- | --- |",
+  );
+  assert.match(
+    stabilizeStreamingMd("| A | B |\n| --- | --- |\n| 1 | 2 |\n"),
+    /\| 1 \| 2 \|/,
   );
 });
