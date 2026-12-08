@@ -313,7 +313,7 @@ def should_auto_chat_chart(
     *,
     has_prior_diagram: bool = False,
 ) -> bool:
-    """True when an ordinary analytical chat answer benefits from an inline chart."""
+    """Chart only for a comparison cue or an analyze line with a numeric series."""
     raw = _norm(turn_text or "").strip()
     if not raw or _CHITCHAT.search(raw) or _NEG_CHART.search(raw):
         return False
@@ -333,29 +333,7 @@ def should_auto_chat_chart(
     # «расскажи / опиши / проанализируй» — only when both sides already show a series.
     if _ANALYZE.search(raw):
         return bool(source_has and answer_has)
-    # Attached dashboard/table Source: citing numbers in the reply is normal Q&A,
-    # not a request to redraw the same fact/plan bar every turn.
-    if source_has and _has_markdown_numeric_table(source_text):
-        return False
-    return bool(answer_has)
-
-
-def _has_markdown_numeric_table(text: str | None) -> bool:
-    """True when Source already has a drawable markdown table (≥3 numeric rows)."""
-    raw = (text or "").strip()
-    if not raw:
-        return False
-    rows = 0
-    for line in raw.splitlines():
-        s = line.strip()
-        if not (s.startswith("|") and s.endswith("|")):
-            continue
-        if re.fullmatch(r"\|[\s:|-]+\|", s):
-            continue
-        if _DATA_NUM.search(s):
-            rows += 1
-            if rows >= 3:
-                return True
+    # Numbers in the reply alone are not a request to draw.
     return False
 
 
