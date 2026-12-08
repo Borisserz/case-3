@@ -6,7 +6,23 @@ import {
   renderLightMdBlocks,
   spaceAnswer,
   stabilizeStreamingMd,
+  unwrapAnswerTicks,
 } from "./lightMd";
+
+test("a chat answer drops backtick quotes and keeps the words", () => {
+  const raw = "Лидер — `Минская` область, `факт` 210 против `плана`. **итог** ясен.\n\n```\nПоступления выросли.\n```";
+  const plain = unwrapAnswerTicks(raw);
+  assert.equal(plain.includes("`"), false);
+  assert.match(plain, /Минская/);
+  assert.match(plain, /факт/);
+  assert.match(plain, /плана/);
+  assert.match(plain, /Поступления выросли/);
+  assert.match(plain, /\*\*итог\*\*/);
+  const html = renderLightMd(plain);
+  assert.equal(html.includes("`"), false);
+  assert.doesNotMatch(html, /src-code/);
+  assert.match(html, /<strong>итог<\/strong>/);
+});
 
 test("a glued numbered conclusion becomes separate paragraphs", () => {
   const raw =

@@ -13,7 +13,7 @@ import type { CraftFilmFrame } from "./domain/craftSteps";
 import type { Msg, RunResult, SourceAttachment, UserPhotoThumb } from "./domain/liberTypes";
 import { messageHasArtifact, storedOpenLabel } from "./domain/priorRun";
 import { hideAssemblyGaps, isCannedStatus, reportThumb, reportTitle } from "./domain/runHelpers";
-import { MsgMarkdown as RawMarkdown } from "./lightMd";
+import { MsgMarkdown as RawMarkdown, unwrapAnswerTicks } from "./lightMd";
 
 function MsgMarkdown({
   text,
@@ -368,7 +368,7 @@ export function ChatMessages({
                         aria-label="Копировать текст"
                         onClick={() => {
                           void navigator.clipboard?.writeText(
-                            hideAssemblyGaps(m.text || "Отчёт готов"),
+                            hideAssemblyGaps(unwrapAnswerTicks(m.text || "Отчёт готов")),
                           );
                         }}
                       >

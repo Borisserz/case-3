@@ -71,6 +71,15 @@ function renderTables(src: string): string {
   return out.join("\n");
 }
 
+/** Drop markdown code quotes from a chat answer. The words stay. */
+export function unwrapAnswerTicks(raw: string): string {
+  let s = (raw || "").replace(/\r\n/g, "\n");
+  s = s.replace(/```[^\n`]*\n?([\s\S]*?)```/g, (_m, body: string) => body);
+  s = s.replace(/`([^`\n]+)`/g, "$1");
+  s = s.replace(/`+/g, "");
+  return s;
+}
+
 /** A "2. Вывод" glued to the previous sentence becomes its own paragraph. */
 export function spaceAnswer(raw: string): string {
   let text = (raw || "").replace(/\r\n/g, "\n");
@@ -258,7 +267,9 @@ export function MsgMarkdown({
   streaming?: boolean;
   className?: string;
 }) {
-  const source = streaming ? stabilizeStreamingMd(text || "") : text || "";
+  const source = unwrapAnswerTicks(
+    streaming ? stabilizeStreamingMd(text || "") : text || "",
+  );
   const blocks = renderLightMdBlocks(source);
   return (
     <div
