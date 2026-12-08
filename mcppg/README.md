@@ -36,5 +36,5 @@ curl -s -X POST http://localhost:8000/ask \
 |-----|---------|
 | `POSTGRES_MCP_CONNECTION_STRING` | DB |
 | `VISION_API_KEY` / `VISION_MODEL` / `VISION_API_BASE_URL` | LLM |
-| `AGENT_MAX_ROUNDS` | max LLM rounds (default 6) |
+| `AGENT_MAX_ROUNDS` | max LLM rounds (default 12) |
 | `MCP_POOL_SIZE` | parallel MCP workers (default 3) |

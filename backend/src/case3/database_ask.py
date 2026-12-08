@@ -26,7 +26,7 @@ def mcppg_base_url() -> str:
 
 
 def _timeout_sec() -> float:
-    raw = (os.environ.get("MCPPG_TIMEOUT_SEC") or "180").strip() or "180"
+    raw = (os.environ.get("MCPPG_TIMEOUT_SEC") or "420").strip() or "420"
     try:
         return max(5.0, float(raw))
     except ValueError:

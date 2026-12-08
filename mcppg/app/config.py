@@ -38,6 +38,6 @@ def get_settings() -> Settings:
         vision_api_key=(os.getenv("VISION_API_KEY") or "").strip() or None,
         vision_model=(os.getenv("VISION_MODEL") or "gpt-4.1-mini").strip(),
         vision_api_base_url=base,
-        agent_max_rounds=max(1, int(os.getenv("AGENT_MAX_ROUNDS") or "6")),
+        agent_max_rounds=max(1, int(os.getenv("AGENT_MAX_ROUNDS") or "12")),
         mcp_pool_size=max(1, int(os.getenv("MCP_POOL_SIZE") or "3")),
     )
