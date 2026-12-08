@@ -384,6 +384,9 @@ def carry_chat_prompt(meta: dict[str, Any], previous: dict[str, Any] | None) -> 
         meta["carried_run_id"] = carried
     if prev.get("database_turn") and not meta.get("database_turn"):
         meta["database_turn"] = True
+    db_answer = str(prev.get("database_answer") or "").strip()
+    if db_answer and not str(meta.get("database_answer") or "").strip():
+        meta["database_answer"] = db_answer
     route_plan = prev.get("route_plan")
     if isinstance(route_plan, dict) and not isinstance(meta.get("route_plan"), dict):
         meta["route_plan"] = dict(route_plan)
@@ -1315,8 +1318,38 @@ def run_pipeline(
                 {"event": "chat", "phase": phase, "text": text, "mode": kind},
             )
 
+    def _finish_database_chat_answer(user_text: str, source_text: str) -> Path:
+        """Show the mcppg answer. This chat turn does not call our model."""
+        from case3.chat_turn import session_title
+        from case3.input_validation import current_turn_user_text
+
+        answer = str(meta.get("database_answer") or "").strip()
+        meta["title"] = session_title(
+            current_turn_user_text(user_text) or user_text, answer
+        )
+        meta["output_mode"] = "chat"
+        meta["chat_summary"] = answer
+        meta["chat_opening"] = answer
+        meta["summary_status"] = "ok"
+        meta["status"] = "ok"
+        meta["stage"] = "ok"
+        meta["artifacts"] = {}
+        meta.pop("stage_detail", None)
+        _write_meta(meta, out, logs)
+        (out / "chat_summary.txt").write_text(answer, encoding="utf-8")
+        (logs / "chat_summary.txt").write_text(answer, encoding="utf-8")
+        BUS.start(run_id)
+        if answer:
+            BUS.publish(run_id, answer)
+        BUS.finish(run_id, answer, "ok")
+        EVENTS.publish_stage(run_id, "ok", detail="Ответ в чате", scope="pipeline")
+        EVENTS.publish_terminal(run_id, "ok")
+        return out
+
     def _finish_chat_answer(user_text: str, source_text: str) -> Path:
         bump("chat", "отвечаю…")
+        if meta.get("database_turn") and not dry_run:
+            return _finish_database_chat_answer(user_text, source_text)
         from case3.chat_turn import (
             chat_fallback,
             chat_report_block,

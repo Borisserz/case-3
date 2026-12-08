@@ -8,6 +8,7 @@ from typing import Any
 import httpx
 
 _USER_MESSAGE = "База не ответила"
+_STOPPED_ROUNDS = "stopped: too many tool rounds."
 
 
 class DatabaseAskError(RuntimeError):
@@ -72,6 +73,8 @@ def fetch_database_answer(
         raise DatabaseAskError()
     answer = payload.get("answer")
     if not isinstance(answer, str) or not answer.strip():
+        raise DatabaseAskError()
+    if answer.strip().casefold() == _STOPPED_ROUNDS:
         raise DatabaseAskError()
     trace = payload.get("trace")
     if not isinstance(trace, list):

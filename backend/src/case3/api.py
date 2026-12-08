@@ -1536,12 +1536,18 @@ def _bg_run_pipeline(
 
             question = current_turn_user_text(intent)
             logs = run_store.ROOT / "runs" / "logs" / run_id
+            chat_direct = (output_mode or "").strip().lower() == "chat"
             try:
-                apply_database_source(src_path, question=question, logs_dir=logs)
+                answer = apply_database_source(
+                    src_path,
+                    question=question,
+                    logs_dir=logs,
+                    replace_source=not chat_direct,
+                )
             except DatabaseAskError:
                 out = run_store.ROOT / "runs" / "out" / run_id
                 from case3.run_events import EVENTS
-                from case3.run_meta import update_meta
+                from case3.run_meta import update_meta as _update_meta_on_error
 
                 def _mut(m: dict[str, Any]) -> None:
                     if not m:
@@ -1554,9 +1560,20 @@ def _bg_run_pipeline(
                         }
                     )
 
-                update_meta(out, _mut, logs_dir=logs)
+                _update_meta_on_error(out, _mut, logs_dir=logs)
                 EVENTS.publish_terminal(run_id, "error", error="База не ответила")
                 return
+            if chat_direct:
+                from case3.run_meta import update_meta
+                def _stamp_answer(m: dict[str, Any]) -> None:
+                    m["database_answer"] = answer
+                    m["database_turn"] = True
+
+                update_meta(
+                    run_store.ROOT / "runs" / "out" / run_id,
+                    _stamp_answer,
+                    logs_dir=logs,
+                )
         run_pipeline(
             src_path,
             project_root=run_store.ROOT,

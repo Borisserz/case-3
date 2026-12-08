@@ -1121,7 +1121,11 @@ async (override?: string, quiet?: { sourceText: string; outputMode: "chat"; titl
     };
 
     const dbSource = (result.source_text || "").trim();
-    if (result.database_turn && dbSource) {
+    const pinDatabaseSource =
+      result.database_turn &&
+      Boolean(dbSource) &&
+      (result.output_mode || "") !== "chat";
+    if (pinDatabaseSource) {
       setSourceDraft({
         title: "База данных",
         text: dbSource,
