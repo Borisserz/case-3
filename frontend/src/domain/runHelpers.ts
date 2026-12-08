@@ -118,7 +118,9 @@ export function hideAssemblyGaps(text: string): string {
         .filter((line) => !heading.test(line.trim()));
       return lines
         .join("\n")
-        .replace(sentence, (bit) => (/pdf|слайд/i.test(bit) ? bit : ""))
+        .replace(sentence, (bit) =>
+          /pdf|слайд|в чате нет/i.test(bit) ? bit : "",
+        )
         .replace(/[ \t]{2,}/g, " ")
         .trim();
     })

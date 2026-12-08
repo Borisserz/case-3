@@ -182,6 +182,12 @@ describe("liberRunHelpers", () => {
     assert.equal(placeholder.toLowerCase().includes("placeholder"), false);
     assert.equal(placeholder.includes("Построил"), true);
     assert.equal(placeholder.includes("молоко"), true);
+    const chatMiss = hideAssemblyGaps(
+      "Сравниваю продажи по регионам. График наглядно демонстрирует снижение.\n\nГрафик не собрался — в чате нет PNG. Уточни пример или числа из Source.",
+    );
+    assert.match(chatMiss, /График не собрался/);
+    assert.match(chatMiss, /в чате нет PNG/);
+    assert.match(chatMiss, /Сравниваю продажи/);
   });
 
   it("softMediaFailToast is suppressed for executive presentation mode", () => {

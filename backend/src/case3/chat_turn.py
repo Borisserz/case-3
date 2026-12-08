@@ -1581,26 +1581,47 @@ _PHOTO_NUMBER_CUE = re.compile(
 )
 
 
-def use_prior_photo_reading(message: str | None, source: str | None = "") -> bool:
-    """Load the last photo transcription for this chart ask.
+_BARE_VISUAL = re.compile(
+    r"^(?:пожалуйста[, ]+)?"
+    r"(?:построй(?:те)?|нарисуй(?:те)?|сделай(?:те)?|собери(?:те)?)\s+"
+    r"(?:(?:столбчат\w*|линейн\w*|кругов\w*|горизонтальн\w*|кольцев\w*)\s+)?"
+    r"(?:график\w*|диаграмм\w*|чарт)\s*[.!?…]*$",
+    re.IGNORECASE,
+)
+# The user is pointing at digits already written from the photo, not a new file.
+_HELD_DATA = re.compile(
+    r"из\s+данных|уже\s+выпис|"
+    r"не\s+всю\s+таблиц|всю\s+таблиц|построй\s+таблиц|собери\s+таблиц",
+    re.IGNORECASE,
+)
 
-    «по этой таблице» always points at the photo. «по данным» does too when
-    the text source has no series of its own.
+
+def use_prior_photo_reading(message: str | None, source: str | None = "") -> bool:
+    """Load the last photo transcription for this chart or table ask.
+
+    «по этой таблице» always points at the photo. «по данным», a bare
+    «построй график», and «из данных / не всю таблицу» do too when the
+    text source has no series of its own.
     """
     if photo_numbers_followup(message):
         return True
     msg = (message or "").strip()
-    if not re.search(r"по\s+данным\b", msg, re.IGNORECASE):
-        return False
     from case3.turn_route import (
         _has_chartable_table_or_series,
         wants_chat_chart,
         wants_chat_diagram,
     )
 
-    if not (wants_chat_chart(msg) or wants_chat_diagram(msg)):
+    has_series = _has_chartable_table_or_series(source or "")
+    if re.search(r"по\s+данным\b", msg, re.IGNORECASE):
+        if not (wants_chat_chart(msg) or wants_chat_diagram(msg)):
+            return False
+        return not has_series
+    if has_series:
         return False
-    return not _has_chartable_table_or_series(source or "")
+    if _BARE_VISUAL.match(msg):
+        return True
+    return bool(_HELD_DATA.search(msg))
 
 
 def photo_numbers_followup(message: str | None) -> bool:
