@@ -1537,6 +1537,13 @@ def run_pipeline(
                 from case3.user_photos import user_photos_to_vision_images
 
                 vision_images = user_photos_to_vision_images(user_figs) or None
+            from case3.chat_turn import photo_numbers_followup, prior_photo_reading
+
+            photo_reading = (
+                prior_photo_reading(root, prior)
+                if photo_numbers_followup(turn_text)
+                else ""
+            )
             BUS.start(run_id)
             answer = try_chat_answer(
                 grounded_source,
@@ -1546,6 +1553,7 @@ def run_pipeline(
                 on_delta=lambda piece: BUS.publish(run_id, piece),
                 on_replace=lambda full: BUS.replace(run_id, full),
                 images=vision_images,
+                photo_reading=photo_reading,
             )
             explicit_chart = (
                 route_chart
@@ -1620,13 +1628,14 @@ def run_pipeline(
                     chart_cap = max(chart_cap, 2)
                 chart_aim = min(2, chart_cap) if plural_or_both and chart_cap >= 2 else None
                 # Prefer numbers the chat answer already tabulated (PDF OCR often misses them).
-                chart_source = enriched_source or grounded_source
-                if answer and "|" in answer and re.search(r"\d", answer):
-                    chart_source = (
-                        (chart_source or "").rstrip()
-                        + "\n\n## Числа из ответа чата\n\n"
-                        + answer.strip()[:4000]
-                    )
+                from case3.chat_turn import chart_source_with_photo
+
+                chart_source = chart_source_with_photo(
+                    enriched_source or grounded_source,
+                    prior_reading=photo_reading,
+                    answer=answer or "",
+                    saw_photo=bool(vision_images),
+                )
                 charts_list, media_status = generate_chat_charts(
                     chart_source,
                     intent or user_text,
@@ -1673,8 +1682,16 @@ def run_pipeline(
                 route_dtype = None
                 if has_typed_route and isinstance(route_plan, dict):
                     route_dtype = route_plan.get("diagram_type")
-                diagrams, diagram_status = generate_chat_diagram(
+                from case3.chat_turn import chart_source_with_photo
+
+                diag_source = chart_source_with_photo(
                     grounded_source,
+                    prior_reading=photo_reading,
+                    answer=answer or "",
+                    saw_photo=bool(vision_images),
+                )
+                diagrams, diagram_status = generate_chat_diagram(
+                    diag_source,
                     intent or user_text,
                     palette_id=str(meta.get("chart_palette") or "atelier"),
                     figs_dir=out / "figures",
@@ -1870,6 +1887,30 @@ def run_pipeline(
                     text_path = work / "screen_source.md"
                     text_path.write_text(fallback_doc, encoding="utf-8")
 
+        if mode in {"report", "diagram", "presentation"}:
+            from case3.chat_turn import (
+                build_photo_source,
+                photo_numbers_followup,
+                prior_photo_reading,
+                transcribe_photo_numbers,
+            )
+
+            followup = (
+                prior_photo_reading(root, prior)
+                if photo_numbers_followup(turn_text)
+                else ""
+            )
+            transcript = ""
+            if user_figs:
+                from case3.user_photos import user_photos_to_vision_images
+
+                transcript = transcribe_photo_numbers(
+                    user_photos_to_vision_images(user_figs)
+                )
+            if followup or transcript:
+                source_raw = build_photo_source(
+                    source_raw, followup=followup, transcript=transcript
+                )
         valid_in, refusal_msg = validate_input_heuristics(
             source_raw,
             turn_text,

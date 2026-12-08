@@ -13,6 +13,10 @@ log = logging.getLogger("case3.user_photos")
 _MAX_BYTES = 4 * 1024 * 1024
 _MAX_PIXELS = 16_000_000
 _MAX_COUNT = 5
+# Long edge sent to the VLM. 4K covers phone frames and UI screenshots.
+# Anything larger is scaled with Lanczos; smaller files go through unchanged.
+VISION_MAX_EDGE = 4096
+_VISION_PNG_BUDGET = _MAX_BYTES + 512 * 1024
 _NAME_OK = re.compile(r"^[a-zA-Z0-9._ -]{1,120}$")
 _NUMBERED = re.compile(r"^((?:\d+[.)]\s*)+)(.+)$")
 _PHOTO_HINT = re.compile(
@@ -113,17 +117,19 @@ def bytes_to_png(data: bytes) -> bytes:
             f"photo is too many pixels ({width}×{height}, max 16 MP)"
         )
     if _is_png(data):
-        return data
+        return _png_upright(data)
     if _is_jpeg(data):
         try:
-            from PIL import Image  # type: ignore
+            from PIL import Image, ImageOps  # type: ignore
         except ImportError as exc:
             raise UserPhotoError("JPEG needs pillow — pip install pillow") from exc
         im = Image.open(BytesIO(data))
-        if im.mode not in ("RGB", "RGBA"):
-            im = im.convert("RGBA")
+        im.load()
+        oriented = ImageOps.exif_transpose(im) or im
+        if oriented.mode not in ("RGB", "RGBA"):
+            oriented = oriented.convert("RGBA")
         buf = BytesIO()
-        im.save(buf, format="PNG")
+        oriented.save(buf, format="PNG")
         out = buf.getvalue()
         if len(out) > _MAX_BYTES:
             raise UserPhotoError("converted PNG too large")
@@ -239,36 +245,95 @@ def merge_user_figures(
     return users + cleaned_llm
 
 
-def _image_path_to_data_url(path: Path, *, max_edge: int = 768) -> str | None:
+def _exif_orientation(im: Any) -> int:
     try:
-        from PIL import Image
+        exif = im.getexif()
+        return int(exif.get(274) or 1) if exif else 1
+    except (AttributeError, TypeError, ValueError):
+        return 1
+
+
+def _png_upright(data: bytes) -> bytes:
+    """Keep a PNG byte-for-byte unless EXIF says the pixels are sideways."""
+    try:
+        from PIL import Image, ImageOps
+    except ImportError as exc:
+        raise UserPhotoError("PNG orientation needs pillow") from exc
+    im = Image.open(BytesIO(data))
+    if _exif_orientation(im) in (0, 1):
+        return data
+    oriented = ImageOps.exif_transpose(im) or im
+    buf = BytesIO()
+    oriented.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _encode_vision_image(im: Any, *, max_edge: int) -> tuple[str, bytes]:
+    """Lanczos downscale only past the cap. PNG unless the file would be huge."""
+    from PIL import Image
+
+    if max(im.size) > max_edge:
+        im = im.copy()
+        im.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
+    if im.mode == "P":
+        im = im.convert("RGBA")
+    elif im.mode == "CMYK":
+        im = im.convert("RGB")
+    buf = BytesIO()
+    im.save(buf, format="PNG", optimize=True)
+    payload = buf.getvalue()
+    if len(payload) <= _VISION_PNG_BUDGET:
+        return "image/png", payload
+    flat = im
+    if "A" in im.mode:
+        rgba = im.convert("RGBA")
+        flat = Image.new("RGB", rgba.size, (255, 255, 255))
+        flat.paste(rgba, mask=rgba.getchannel("A"))
+    elif im.mode != "RGB":
+        flat = im.convert("RGB")
+    buf = BytesIO()
+    flat.save(buf, format="JPEG", quality=95, subsampling=0, optimize=True)
+    return "image/jpeg", buf.getvalue()
+
+
+def _image_path_to_data_url(path: Path, *, max_edge: int = VISION_MAX_EDGE) -> str | None:
+    """Data URL for a VLM. Original bytes when the frame already fits."""
+    try:
+        from PIL import Image, ImageOps
     except ImportError:
         log.warning("vision skipped: pillow missing")
         return None
+    edge = max(1, int(max_edge))
     try:
-        im = Image.open(path)
-        im = im.convert("RGB")
-        im.thumbnail((max_edge, max_edge))
-        buf = BytesIO()
-        im.save(buf, format="JPEG", quality=80, optimize=True)
+        raw = path.read_bytes()
+        im = Image.open(BytesIO(raw))
+        im.load()
+        upright = _exif_orientation(im) in (0, 1)
+        if upright and max(im.size) <= edge and (_is_png(raw) or _is_jpeg(raw)):
+            mime = "image/png" if _is_png(raw) else "image/jpeg"
+            payload = raw
+        else:
+            oriented = ImageOps.exif_transpose(im) or im
+            mime, payload = _encode_vision_image(oriented, max_edge=edge)
     except (OSError, ValueError) as exc:
         log.warning("vision skip %s: %s", path.name, exc)
         return None
     import base64
 
-    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
-    return f"data:image/jpeg;base64,{b64}"
+    b64 = base64.b64encode(payload).decode("ascii")
+    return f"data:{mime};base64,{b64}"
 
 
 def user_photos_to_vision_images(
     user_figures: list[dict[str, Any]],
     *,
     limit: int = 5,
-    max_edge: int = 768,
+    max_edge: int = VISION_MAX_EDGE,
 ) -> list[tuple[str, str]]:
-    """Convert user figure image files into resized JPEG data URLs for vision LLMs.
+    """Convert user figure files into data URLs for vision LLMs.
 
-    Returns [(fid, 'data:image/jpeg;base64,...'), ...]
+    Frames up to 4096px on the long side are sent as stored (PNG or JPEG).
+    Larger frames are Lanczos-scaled. Returns [(fid, data-url), ...].
     """
     out: list[tuple[str, str]] = []
     for fig in user_figures[:limit]:

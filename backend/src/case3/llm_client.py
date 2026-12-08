@@ -405,6 +405,25 @@ _CLIP_NOTE = (
 )
 
 
+def _model_rejects_images(body_txt: str) -> bool:
+    """True when the server says this model cannot read an image."""
+    low = (body_txt or "").lower()
+    if not any(token in low for token in ("image", "vision", "multimodal")):
+        return False
+    return any(
+        phrase in low
+        for phrase in (
+            "not support",
+            "does not support",
+            "doesn't support",
+            "unsupported",
+            "no endpoints",
+            "images not",
+            "image not",
+        )
+    )
+
+
 def fit_oversize_prompt(body: dict[str, Any], body_txt: str, max_tokens: int) -> int | None:
     """Clip the longest message so prompt + reply fit n_ctx.
 
@@ -439,10 +458,30 @@ def fit_oversize_prompt(body: dict[str, Any], body_txt: str, max_tokens: int) ->
     keep = max(1500, len(text) - drop_chars)
     if keep >= len(text):
         return None
-    head = text[:keep].rstrip()
-    if _CLIP_NOTE.strip() not in head:
-        head = head[: max(0, keep - len(_CLIP_NOTE))].rstrip() + _CLIP_NOTE
-    messages[idx]["content"] = head
+
+    def _clip_head(src: str, limit: int) -> str:
+        head = src[:limit].rstrip()
+        if _CLIP_NOTE.strip() not in head:
+            head = head[: max(0, limit - len(_CLIP_NOTE))].rstrip() + _CLIP_NOTE
+        return head
+
+    content = messages[idx].get("content")
+    if isinstance(content, list):
+        text_idxs = [
+            i
+            for i, part in enumerate(content)
+            if isinstance(part, dict) and part.get("type") == "text"
+        ]
+        if not text_idxs:
+            return None
+        ti = max(text_idxs, key=lambda i: len(str(content[i].get("text") or "")))
+        part = str(content[ti].get("text") or "")
+        part_keep = max(1500, len(part) - max(0, len(text) - keep))
+        if part_keep >= len(part):
+            return None
+        content[ti]["text"] = _clip_head(part, part_keep)
+        return reserve
+    messages[idx]["content"] = _clip_head(text, keep)
     return reserve
 
 
@@ -747,9 +786,13 @@ class LLMClient:
                         attempt += 1
                         continue
 
-                # If multimodal request returned 400 (model doesn't support images or bad image payload),
-                # fall back to text-only so the pipeline continues gracefully.
-                if exc.code == 400 and isinstance(body.get("messages", [{}])[1].get("content"), list):
+                # Only a model that cannot see images drops the photo.
+                # A size/temperature 400 must not silently retry as text.
+                if (
+                    exc.code == 400
+                    and _model_rejects_images(body_txt)
+                    and isinstance(body.get("messages", [{}])[1].get("content"), list)
+                ):
                     log.warning(
                         "LLM 400 on multimodal request — falling back to text-only: %s",
                         body_txt[:200],

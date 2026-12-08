@@ -1573,6 +1573,117 @@ def _user_stated_line(intent: str | None) -> str:
     return rest.split("\n", 1)[1].split("\n", 1)[0] if "\n" in rest else ""
 
 
+_PHOTO_NUMBER_CUE = re.compile(
+    r"(?:на\s+(?:фото|снимк\w*|картинк\w*|кадре)|по\s+фото|с\s+фото|"
+    r"по\s+ним\b|по\s+этим\b|(?:эти|те|тем|тех)\s+числ)",
+    re.IGNORECASE,
+)
+
+
+def photo_numbers_followup(message: str | None) -> bool:
+    """The user is pointing at digits already read off their photo."""
+    msg = (message or "").strip()
+    if not msg:
+        return False
+    if _PHOTO_NUMBER_CUE.search(msg):
+        return True
+    return bool(
+        re.search(r"\bтам\b", msg, re.IGNORECASE)
+        and re.search(r"числ|график|диаграм", msg, re.IGNORECASE)
+    )
+
+
+def with_photo_reading(source: str, reading: str) -> str:
+    """Append one photo transcription. A repeat of the same block is skipped."""
+    text = (reading or "").strip()[:4000]
+    if not text:
+        return source or ""
+    block = f"## Чтение фото\n\n{text}"
+    base = (source or "").rstrip()
+    if block in base:
+        return base
+    return f"{base}\n\n{block}".strip() if base else block
+
+
+def build_photo_source(source: str, *, followup: str = "", transcript: str = "") -> str:
+    """Follow-up reading, then a fresh transcription of photos on this turn."""
+    return with_photo_reading(with_photo_reading(source, followup), transcript)
+
+
+def chart_source_with_photo(
+    source: str,
+    *,
+    prior_reading: str = "",
+    answer: str = "",
+    saw_photo: bool = False,
+) -> str:
+    """Chart and diagram source. Photo prose counts; a table answer still counts."""
+    out = with_photo_reading(source, prior_reading)
+    body = (answer or "").strip()
+    if not body or not re.search(r"\d", body):
+        return out
+    if saw_photo:
+        return with_photo_reading(out, body[:4000])
+    if "|" in body and body not in out:
+        return (out.rstrip() + "\n\n## Числа из ответа чата\n\n" + body[:4000]).strip()
+    return out
+
+
+def number_surfaces(text: str | None) -> str:
+    """Unique number tokens, in order, so a later gate can allow them."""
+    seen: list[str] = []
+    for token in _fact_tokens(text):
+        if token not in seen:
+            seen.append(token)
+    return " ".join(seen)
+
+
+def transcribe_photo_numbers(images, *, client: LLMClient | None = None) -> str:
+    """One short read of the attached frames. Empty if the model is down."""
+    if not images:
+        return ""
+    llm = client or _client(600, 90.0)
+    try:
+        text = llm.complete(
+            system=(
+                "Выпиши только подписи и числа, которые реально видны на фото. "
+                "Ничего не додумывай. Короткий список."
+            ),
+            user_text="Какие числа и подписи на фото?",
+            reasoning="off",
+            images=list(images),
+        )
+    except (LLMError, LLMConfigError, OSError, ValueError):
+        return ""
+    return (text or "").strip()[:4000]
+
+
+def grounding_with_vision_output(grounding: str, raw: str, *, saw_photo: bool) -> str:
+    """Numbers the vision model wrote stay legal. A text-only run is unchanged."""
+    if not saw_photo:
+        return grounding or ""
+    surfaces = number_surfaces(raw)
+    if not surfaces:
+        return grounding or ""
+    return with_photo_reading(grounding, surfaces)
+
+
+def prior_photo_reading(root, prior_run_id: str | None) -> str:
+    """Nearest earlier answer that read numbers off an uploaded photo."""
+    from case3.chat_memory import load_chain
+
+    if not (prior_run_id or "").strip() or root is None:
+        return ""
+    for meta in reversed(load_chain(root, str(prior_run_id))):
+        figs = meta.get("user_figures") or []
+        if not figs:
+            continue
+        text = str(meta.get("chat_summary") or meta.get("chat_opening") or "").strip()
+        if re.search(r"\d", text):
+            return text[:4000]
+    return ""
+
+
 def _asks_about_prior_scenario(message: str | None, intent: str | None) -> bool:
     """True when the current message references an earlier scenario or prior user numbers."""
     msg = (message or "").strip()
@@ -2146,7 +2257,14 @@ def generate_chat_charts(
         prompt_parts.append(mem_ctx)
     if clipped_src:
         prompt_parts.append(f"SOURCE:\n{clipped_src}")
-    if not previous_chart and not prior_scenario:
+    photo_at = (source or "").find("## Чтение фото")
+    if photo_at >= 0:
+        prompt_parts.append((source or "")[photo_at:].strip()[:4000])
+        prompt_parts.append(
+            "ФОКУС ГРАФИКА: числа и подписи бери из раздела «Чтение фото». "
+            "Это цифры с кадра пользователя."
+        )
+    elif not previous_chart and not prior_scenario:
         numbers_from = (
             "блока «Выбранные источники»" if has_packet_evidence else "SOURCE"
         )
@@ -2588,6 +2706,7 @@ def try_chat_answer(
     report: str = "",
     context_block: str = "",
     images: list[tuple[str, str]] | None = None,
+    photo_reading: str = "",
 ) -> str:
     """Full chat answer. No TeX.
 
@@ -2614,6 +2733,13 @@ def try_chat_answer(
     note_limit = limit_note(intent)
     if note_limit:
         user += "\n\n" + note_limit
+    reading = (photo_reading or "").strip()[:4000]
+    if reading:
+        user += (
+            "\n\nЧтение прикреплённого фото (цифры с кадра пользователя, "
+            "их можно называть и по ним строить график):\n"
+            + reading
+        )
     landing = dashboard_landing(intent)
     answer_tokens = 320 if landing else _CHAT_ANSWER_TOKENS
     if landing:
@@ -2639,7 +2765,13 @@ def try_chat_answer(
         )
     )
     if said and has_memory and not landing:
-        if is_visual_turn and not prior_scenario:
+        if is_visual_turn and reading:
+            user += (
+                f"\n\nТЕКУЩИЙ ЗАПРОС (ответь строго на него): {said}\n"
+                "Числа бери из блока «Чтение прикреплённого фото». "
+                "Это цифры с кадра пользователя, не условный расчёт прошлого хода."
+            )
+        elif is_visual_turn and not prior_scenario:
             user += (
                 f"\n\nТЕКУЩИЙ ЗАПРОС (ответь строго на него): {said}\n"
                 "Разбери только исходные числа из блока «ТЕКСТ» для запрошенного разреза. "
@@ -2652,8 +2784,10 @@ def try_chat_answer(
         source,
         intent,
         drop,
-        include_user_stated=not (is_visual_turn and not prior_scenario),
+        include_user_stated=not (is_visual_turn and not prior_scenario and not reading),
     )
+    if reading:
+        allowed |= number_norms(reading)
     msg_ok = number_norms(said)
     streamed_chunks: list[str] = []
 
@@ -2708,7 +2842,7 @@ def try_chat_answer(
         stray = []
     if stray:
         first_text, first_stray = text, stray
-        if is_visual_turn and not prior_scenario:
+        if is_visual_turn and not prior_scenario and not reading:
             retry = (
                 user
                 + "\n\nПовтор: в текущем запросе просят «"
@@ -2742,7 +2876,7 @@ def try_chat_answer(
         kept = _without_stray(text, stray)
         if len(re.findall(r"[А-Яа-яЁё]", kept)) >= 12:
             spoken = kept
-        elif is_visual_turn and not prior_scenario:
+        elif is_visual_turn and not prior_scenario and not reading:
             spoken = "Построил график по исходным данным документа для запрошенного разреза."
         else:
             spoken = invention_question(stray)
@@ -2777,7 +2911,8 @@ def try_chat_answer(
         spoken = text or chat_fallback()
     spoken = _strip_fake_images(_hide_memory_marks(spoken))
     if not _answering_choice(intent):
-        spoken = seal_answer_numbers(spoken, source, latest_user_line(intent))
+        seal_source = f"{source}\n{reading}".strip() if reading else source
+        spoken = seal_answer_numbers(spoken, seal_source, latest_user_line(intent))
     if landing:
         spoken = _first_sentences(spoken, 4)
     if streamed_chunks:

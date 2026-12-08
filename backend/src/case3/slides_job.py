@@ -322,12 +322,14 @@ def deck_vision_images(
     figure_ids: list[str],
     *,
     limit: int = 5,
-    max_edge: int = 768,
+    max_edge: int = 4096,
 ) -> list[tuple[str, str]]:
-    """JPEG data-URLs for Qwen-VL. Logos and UI shots, not chart PNGs.
+    """Data-URLs for Qwen-VL. Logos and UI shots, not chart PNGs.
 
-    Resized so a Windows GGUF context still fits the deck JSON request.
+    Same encoder as chat photos: original pixels up to 4096 on the long side.
     """
+    from case3.user_photos import _image_path_to_data_url
+
     ids = [
         fid
         for fid in figure_ids
@@ -335,31 +337,10 @@ def deck_vision_images(
     ][: max(0, limit)]
     out: list[tuple[str, str]] = []
     for fid in ids:
-        url = _jpeg_data_url(png_by_id[fid], max_edge=max_edge)
+        url = _image_path_to_data_url(png_by_id[fid], max_edge=max_edge)
         if url:
             out.append((fid, url))
     return out
-
-
-def _jpeg_data_url(path: Path, *, max_edge: int) -> str | None:
-    try:
-        from PIL import Image
-    except ImportError:
-        log.warning("slides vision skipped: pillow missing")
-        return None
-    try:
-        im = Image.open(path)
-        im = im.convert("RGB")
-        im.thumbnail((max_edge, max_edge))
-        buf = __import__("io").BytesIO()
-        im.save(buf, format="JPEG", quality=80, optimize=True)
-    except (OSError, ValueError) as exc:
-        log.warning("slides vision skip %s: %s", path.name, exc)
-        return None
-    import base64
-
-    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
-    return f"data:image/jpeg;base64,{b64}"
 
 
 def _stem_from_out(out_dir: Path, meta: dict[str, Any]) -> str:
