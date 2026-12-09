@@ -2079,6 +2079,7 @@ async def api_run(
         bias=effective_bias,
         last_section=str(last_edit.get("section") or ""),
         last_op=str(last_edit.get("op") or ""),
+        use_database=db_on,
         **artifact_flags,
     )
     route_plan = _route_plan_payload(plan)

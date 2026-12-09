@@ -21,6 +21,24 @@ export function computeFitScale(
   return Math.floor(clamped * 100) / 100;
 }
 
+/** Fit a slide diagram into its frame: shrink when needed, never enlarge past 1×. */
+export function computeContainScale(
+  contentW: number,
+  contentH: number,
+  viewW: number,
+  viewH: number,
+): number {
+  return Math.min(1, computeFitScale(contentW, contentH, viewW, viewH));
+}
+
+/**
+ * Schema viewer: after the user hits +/- or pinch-zoom, ResizeObserver must not
+ * call applyFit again (scrollbar gutter would fight and jitter around ~100%).
+ */
+export function shouldRefitOnFrameResize(userAdjustedZoom: boolean): boolean {
+  return !userAdjustedZoom;
+}
+
 /**
  * Mermaid sometimes parks the drawing in the corner of a much larger viewBox.
  * Return a padded content box when that empty margin is large; otherwise null.

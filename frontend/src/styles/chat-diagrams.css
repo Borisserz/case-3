@@ -977,6 +977,8 @@
 .diagram-zoom-viewport {
   flex: 1;
   overflow: auto;
+  /* Avoid clientWidth jump when zoom spawns a scrollbar (RO thrash). */
+  scrollbar-gutter: stable;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--sheet);

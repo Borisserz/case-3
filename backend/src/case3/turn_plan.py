@@ -96,6 +96,24 @@ def _empty_build_media() -> dict[str, bool]:
     return {"chart": False, "diagram": False, "images": False}
 
 
+def _database_chat_plan(mode_hint: str) -> TurnPlan:
+    """Chat turn for Postgres MCP — no Mermaid clarify/build on this hop."""
+    return TurnPlan(
+        route_version=ROUTE_VERSION,
+        kind="chat",
+        steps=[TurnStep(kind="chat")],
+        want_chat_chart=False,
+        want_chat_diagram=False,
+        build_media=_empty_build_media(),
+        edit_act=None,
+        mode_hint=mode_hint,
+        reason="database_chat",
+        clarify_prompt=None,
+        note=None,
+        diagram_type=None,
+    )
+
+
 _KIND_LABELS = {
     "chat": "чат",
     "report": "отчёт",
@@ -175,12 +193,15 @@ def plan_turn(
     has_photo: bool = False,
     last_section: str = "",
     last_op: str = "",
+    use_database: bool = False,
 ) -> TurnPlan:
     """Return a deterministic plan, including chart destination clarification."""
     raw = _norm(text or "")
     hint = _normalize_mode_hint(mode_hint)
     plaque = _normalize_bias(bias)
     effective_hint = hint if hint != "auto" else plaque
+    # Postgres MCP on + no artifact plaque → answer in chat (mcppg), not Mermaid.
+    database_chat = bool(use_database) and effective_hint not in _PLAQUE_KINDS
 
     kinds = _live_kinds(raw)
     make = bool(_MAKE.search(raw))
@@ -278,6 +299,22 @@ def plan_turn(
                 clarify_prompt=act.say,
                 note=None,
             )
+
+    # Database toggle: «схема» / «таблицы» → mcppg chat, not Mermaid type-ask.
+    # Explicit report/presentation nouns still build those artifacts (ADR-0031).
+    # Composer plaque report|diagram|presentation keeps the file path.
+    diagram_only_ask = (
+        (
+            "diagram" in kinds
+            or process_diagramma
+            or (is_make_named_diagram_type(raw) and not has_diagram)
+            or (is_diagram_type_reply(raw) and not has_diagram)
+        )
+        and "report" not in kinds
+        and "presentation" not in kinds
+    )
+    if database_chat and diagram_only_ask:
+        return _database_chat_plan(hint)
 
     # Short answer after «какой тип схемы?»: «процесс» / «выбери сам».
     if is_diagram_type_reply(raw) and not has_diagram:

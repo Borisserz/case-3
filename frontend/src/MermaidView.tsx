@@ -1,13 +1,17 @@
 /** Render Mermaid source → SVG (Liber soft-premium theme). */
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Mermaid } from "mermaid";
 import {
   applyMermaidRoleHighlight,
   mermaidNodeIdFromElement,
 } from "./mermaidSvgInteract";
 import { repairMermaidSource } from "./repairMermaidSource";
-import { paintDiagramScale, tightenSvgViewBox } from "./diagramFit";
+import {
+  computeContainScale,
+  paintDiagramScale,
+  tightenSvgViewBox,
+} from "./diagramFit";
 import { softenMermaidSvg } from "./softenMermaidSvg";
 
 type Props = {
@@ -21,6 +25,11 @@ type Props = {
   onNodeDblClick?: (nodeId: string) => void;
   /** Hover over a flowchart node → id, or null when pointer leaves */
   onNodeHover?: (nodeId: string | null) => void;
+  /**
+   * Shrink the SVG into the parent frame (slide media slot).
+   * Never enlarges past 1× — avoids a cropped/zoomed look.
+   */
+  fitParent?: boolean;
 };
 
 let mermaidReady = false;
@@ -113,8 +122,10 @@ export function MermaidView({
   highlightNodeIds = null,
   onNodeDblClick,
   onNodeHover,
+  fitParent = false,
 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const onReadyRef = useRef(onSvgReady);
   onReadyRef.current = onSvgReady;
   const onErrorRef = useRef(onError);
@@ -127,6 +138,22 @@ export function MermaidView({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const natRef = useRef({ w: 0, h: 0 });
+
+  const applyParentFit = useCallback(() => {
+    const el = svgRef.current;
+    const frame = rootRef.current;
+    const nat = natRef.current;
+    if (!el || !frame || !(nat.w > 0) || !(nat.h > 0)) return;
+    const scale = computeContainScale(
+      nat.w,
+      nat.h,
+      frame.clientWidth,
+      frame.clientHeight,
+    );
+    paintDiagramScale(el, nat.w, nat.h, scale);
+    el.style.aspectRatio = `${nat.w} / ${nat.h}`;
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -134,6 +161,7 @@ export function MermaidView({
     if (!host) return;
     const src = repairMermaidSource(source || "");
     setLoading(true);
+    natRef.current = { w: 0, h: 0 };
     if (!src) {
       host.innerHTML = "";
       svgRef.current = null;
@@ -168,9 +196,18 @@ export function MermaidView({
         if (el) {
           softenMermaidSvg(el);
           const nat = tightenSvgViewBox(el);
+          natRef.current = nat;
           if (nat.w > 0 && nat.h > 0) {
-            paintDiagramScale(el, nat.w, nat.h, 1);
-            el.style.aspectRatio = `${nat.w} / ${nat.h}`;
+            if (fitParent) {
+              applyParentFit();
+              // Frame size can still be 0 on the first pass (slide grid settling).
+              requestAnimationFrame(() => {
+                if (!cancelled) applyParentFit();
+              });
+            } else {
+              paintDiagramScale(el, nat.w, nat.h, 1);
+              el.style.aspectRatio = `${nat.w} / ${nat.h}`;
+            }
           }
           el.querySelectorAll("g.node").forEach((g) => {
             (g as SVGElement).style.cursor = dblRef.current
@@ -248,7 +285,16 @@ export function MermaidView({
       cancelled = true;
       if (retryTimer) window.clearTimeout(retryTimer);
     };
-  }, [source, reactId]); // eslint-disable-line react-hooks/exhaustive-deps -- highlight applied below
+  }, [source, reactId, fitParent, applyParentFit]); // eslint-disable-line react-hooks/exhaustive-deps -- highlight applied below
+
+  useEffect(() => {
+    if (!fitParent) return;
+    const frame = rootRef.current;
+    if (!frame || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => applyParentFit());
+    ro.observe(frame);
+    return () => ro.disconnect();
+  }, [applyParentFit, fitParent, loading, source]);
 
   useEffect(() => {
     applyMermaidRoleHighlight(svgRef.current, highlightNodeIds ?? null);
@@ -288,7 +334,12 @@ export function MermaidView({
   }, [onNodeHover, loading, source]);
 
   return (
-    <div className={`mermaid-view${className ? ` ${className}` : ""}`}>
+    <div
+      ref={rootRef}
+      className={`mermaid-view${className ? ` ${className}` : ""}${
+        fitParent ? " is-fit-parent" : ""
+      }`}
+    >
       {loading && !error ? (
         <p className="mermaid-view-loading" aria-live="polite">
           Рисую схему…

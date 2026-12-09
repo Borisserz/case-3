@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { FIT_MAX, FIT_MIN, FIT_PAD, computeFitScale, tightenBox } from "./diagramFit";
+import {
+  FIT_MAX,
+  FIT_MIN,
+  FIT_PAD,
+  computeContainScale,
+  computeFitScale,
+  shouldRefitOnFrameResize,
+  tightenBox,
+} from "./diagramFit";
 
 describe("computeFitScale", () => {
   it("shrinks a large graph below 35% so the whole drawing fits", () => {
@@ -19,6 +27,30 @@ describe("computeFitScale", () => {
   it("stays at 1 when the frame is not measurable yet", () => {
     assert.equal(computeFitScale(400, 300, 0, 0), 1);
     assert.equal(computeFitScale(0, 0, 800, 600), 1);
+  });
+});
+
+describe("computeContainScale", () => {
+  it("shrinks a large slide diagram so it fits the media frame", () => {
+    const scale = computeContainScale(1800, 1200, 640, 420);
+    assert.ok(scale < 1, `expected shrink, got ${scale}`);
+    assert.ok(1800 * scale <= 640 * FIT_PAD + 1);
+    assert.ok(1200 * scale <= 420 * FIT_PAD + 1);
+  });
+
+  it("never enlarges past 1× (avoids a zoomed-in slide look)", () => {
+    assert.equal(computeContainScale(80, 40, 900, 700), 1);
+    assert.equal(computeContainScale(400, 300, 800, 600), 1);
+  });
+});
+
+describe("shouldRefitOnFrameResize", () => {
+  it("keeps auto-fit while the user has not touched zoom", () => {
+    assert.equal(shouldRefitOnFrameResize(false), true);
+  });
+
+  it("stops auto-fit after manual +/- or pinch so zoom above 100% sticks", () => {
+    assert.equal(shouldRefitOnFrameResize(true), false);
   });
 });
 

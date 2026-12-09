@@ -13,6 +13,7 @@ import {
   FIT_MIN,
   computeFitScale,
   paintDiagramScale,
+  shouldRefitOnFrameResize,
   tightenSvgViewBox,
 } from "./diagramFit";
 import { MermaidView } from "./MermaidView";
@@ -49,6 +50,8 @@ export function DiagramZoomView({
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const natRef = useRef({ w: 0, h: 0 });
+  /** True after +/- or pinch; blocks ResizeObserver from snapping back to fit. */
+  const userZoomRef = useRef(false);
   const dragRef = useRef<{
     x: number;
     y: number;
@@ -61,6 +64,7 @@ export function DiagramZoomView({
   const applyFit = useCallback(() => {
     const svg = svgRef.current;
     const vp = viewportRef.current;
+    userZoomRef.current = false;
     if (!svg || !vp) {
       setScale(1);
       setPan({ x: 0, y: 0 });
@@ -77,11 +81,13 @@ export function DiagramZoomView({
 
   useEffect(() => {
     natRef.current = { w: 0, h: 0 };
+    userZoomRef.current = false;
     setScale(1);
     setPan({ x: 0, y: 0 });
   }, [source]);
 
   const zoomBy = useCallback((delta: number) => {
+    userZoomRef.current = true;
     setScale((s) => {
       const next = Math.min(FIT_MAX, Math.max(FIT_MIN, s + delta));
       return Math.round(next * 100) / 100;
@@ -163,7 +169,16 @@ export function DiagramZoomView({
     const ro = new ResizeObserver(() => {
       if (t != null) window.clearTimeout(t);
       t = window.setTimeout(() => {
-        if (svgRef.current && vp.clientHeight >= 32) applyFit();
+        // Zooming grows the SVG → scrollbar gutter can shrink clientWidth and
+        // re-fire RO. Do not applyFit after manual zoom or % jitters at ~100%.
+        if (
+          !shouldRefitOnFrameResize(userZoomRef.current) ||
+          !svgRef.current ||
+          vp.clientHeight < 32
+        ) {
+          return;
+        }
+        applyFit();
       }, 80);
     });
     ro.observe(vp);

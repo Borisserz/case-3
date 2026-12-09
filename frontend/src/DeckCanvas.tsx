@@ -355,6 +355,7 @@ function MediaSlot({
       <MermaidView
         source={diagramMermaid || ""}
         className="is-slide"
+        fitParent
         highlightNodeIds={highlightNodeIds}
         onNodeHover={onNodeHover}
         onError={(err) => {
@@ -369,6 +370,7 @@ function MediaSlot({
       <MermaidView
         source={diagramMermaid || ""}
         className="is-slide"
+        fitParent
         highlightNodeIds={highlightNodeIds}
         onNodeHover={onNodeHover}
       />
