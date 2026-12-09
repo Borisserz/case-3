@@ -1,13 +1,33 @@
+import { copyFileSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 
 const dayjsEsm = fileURLToPath(new URL("./node_modules/dayjs/esm/", import.meta.url));
 const root = fileURLToPath(new URL(".", import.meta.url));
 
+/**
+ * pdf.js 4 ships `pdf.worker.min.mjs`. Alpine nginx often serves `.mjs` as
+ * `application/octet-stream` → browser refuses the module worker →
+ * «Превью PDF недоступно». Copy as `.js` into public/ so MIME is always JS.
+ */
+function pdfWorkerAsJs(): Plugin {
+  const src = resolve(root, "node_modules/pdfjs-dist/build/pdf.worker.min.mjs");
+  const dest = resolve(root, "public/pdf.worker.min.js");
+  const copy = () => {
+    mkdirSync(resolve(root, "public"), { recursive: true });
+    copyFileSync(src, dest);
+  };
+  return {
+    name: "case3-pdf-worker-as-js",
+    buildStart: copy,
+    configureServer: copy,
+  };
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), pdfWorkerAsJs()],
   build: {
     rollupOptions: {
       input: {

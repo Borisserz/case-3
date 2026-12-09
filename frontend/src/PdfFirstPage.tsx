@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as pdfjs from "pdfjs-dist";
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
-import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { bestPageForNeedles } from "./pdfFindPage";
+import { PDF_WORKER_SRC } from "./pdfWorkerSrc";
 
-pdfjs.GlobalWorkerOptions.workerSrc = pdfWorker;
+pdfjs.GlobalWorkerOptions.workerSrc = PDF_WORKER_SRC;
 
 type Props = {
   url: string;

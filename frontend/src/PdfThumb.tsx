@@ -13,10 +13,8 @@ async function renderThumb(url: string, targetW: number): Promise<string> {
   const hit = cache.get(key);
   if (hit) return hit;
   const pdfjs = await import("pdfjs-dist");
-  const pdfWorker = (
-    await import("pdfjs-dist/build/pdf.worker.min.mjs?url")
-  ).default;
-  pdfjs.GlobalWorkerOptions.workerSrc = pdfWorker;
+  const { PDF_WORKER_SRC } = await import("./pdfWorkerSrc");
+  pdfjs.GlobalWorkerOptions.workerSrc = PDF_WORKER_SRC;
   const doc = await pdfjs.getDocument({ url, withCredentials: false }).promise;
   try {
     const page = await doc.getPage(1);

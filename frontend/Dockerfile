@@ -13,11 +13,15 @@ FROM nginx:1.27-alpine
 
 ENV CASE3_PORT=8000
 
-# pdf.js worker is *.mjs — ensure global mime map, not only location block.
-RUN if grep -qE 'application/javascript[[:space:]]+js;' /etc/nginx/mime.types \
-      && ! grep -qE 'application/javascript[[:space:]]+.*mjs' /etc/nginx/mime.types; then \
-      sed -i 's|application/javascript[[:space:]]\{1,\}js;|application/javascript                                 js mjs;|' \
-        /etc/nginx/mime.types; \
+# pdf.js worker may still ship as *.mjs in /assets — ensure global mime map.
+# (App also copies worker to /pdf.worker.min.js; belt-and-suspenders.)
+RUN if ! grep -qE 'application/javascript[[:space:]]+.*\bmjs\b' /etc/nginx/mime.types; then \
+      if grep -qE 'application/javascript[[:space:]]+js;' /etc/nginx/mime.types; then \
+        sed -i 's|application/javascript[[:space:]]\{1,\}js;|application/javascript                                 js mjs;|' \
+          /etc/nginx/mime.types; \
+      else \
+        printf '\napplication/javascript                           mjs;\n' >> /etc/nginx/mime.types; \
+      fi; \
     fi
 
 # Шаблон: nginx подставляет CASE3_PORT при старте. $host и $uri не трогает.
