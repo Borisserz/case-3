@@ -4,8 +4,10 @@
 запрос → FastAPI /ask → LLM → parallel MCP tools → Postgres → ответ
 ```
 
-Без кэша схемы: агент сам тянет schema/comments через tools.  
-Параллельные tool calls идут через пул MCP-сессий (`MCP_POOL_SIZE`).
+Агент ходит только по схемам/таблицам `current_user` (роль из connection string).  
+`postgres_mcp_db_context` без `schemaName` или с system schema (`pg_*`) блокируется.  
+Кэша схемы нет. Параллельные tool calls — через пул (`MCP_POOL_SIZE`).  
+В case-3 ещё есть `/ask/stream` (SSE шаги для UI) — в upstream его нет, не убирать.
 
 ## Local
 

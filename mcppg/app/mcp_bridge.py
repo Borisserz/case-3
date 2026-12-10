@@ -15,6 +15,10 @@ from app.config import Settings
 
 logger = logging.getLogger("mcppg")
 
+_SYSTEM_SCHEMAS = frozenset(
+    {"pg_catalog", "information_schema", "pg_toast", "pg_temp_1", "pg_toast_temp_1"}
+)
+
 
 def _result(result: CallToolResult) -> Any:
     if result.isError:
@@ -125,6 +129,24 @@ class PostgresMCP:
         self.connection_id = None
         self._tools_cache = None
 
+    def _guard_args(self, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        """Block system-schema exploration via db_context."""
+        args = dict(arguments)
+        if tool != "postgres_mcp_db_context":
+            return args
+
+        schema = str(args.get("schemaName") or args.get("schema") or "").strip()
+        if not schema:
+            raise RuntimeError(
+                "postgres_mcp_db_context requires schemaName "
+                "(user schema owned by current_user; not pg_catalog/information_schema)."
+            )
+        if schema in _SYSTEM_SCHEMAS or schema.startswith("pg_"):
+            raise RuntimeError(
+                f"System schema '{schema}' is blocked; use schemas owned by current_user."
+            )
+        return args
+
     async def call(self, tool: str, arguments: dict[str, Any] | None = None) -> Any:
         if self._pool is None:
             raise RuntimeError("MCP not started")
@@ -143,11 +165,12 @@ class PostgresMCP:
         # each worker has its own connectionId — inject per borrowed worker
         if self._pool is None:
             raise RuntimeError("MCP not started")
+        guarded = self._guard_args(tool, arguments or {})
         worker = await self._pool.get()
         try:
             payload = {
                 "connectionId": worker.connection_id,
-                **(arguments or {}),
+                **guarded,
             }
             async with worker.lock:
                 return _result(await worker.session.call_tool(tool, payload))
