@@ -1,66 +1,44 @@
 /** Which chat the desk should show after a reload. */
 
-const KEY = "liber-open-chat";
-const FRESH = "liber-chat-fresh";
-const LAST = "liber-last-report";
+import {
+  getBrowserStorage,
+  readStorage,
+  readStorageJson,
+  removeStorage,
+  STORAGE_KEYS,
+  writeStorage,
+} from "../shared/storage";
+
+const KEY = STORAGE_KEYS.openChat;
+const FRESH = STORAGE_KEYS.chatFresh;
+const LAST = STORAGE_KEYS.lastReport;
 
 function sessionRunId(): string {
-  try {
-    if (typeof sessionStorage === "undefined") return "";
-    const raw = sessionStorage.getItem(LAST);
-    if (!raw) return "";
-    const parsed = JSON.parse(raw) as { run_id?: string };
-    return (parsed.run_id || "").trim();
-  } catch {
-    return "";
-  }
+  const parsed = readStorageJson<{ run_id?: string }>(
+    LAST,
+    {},
+    getBrowserStorage("session"),
+  );
+  return (parsed.run_id || "").trim();
 }
 
 export function rememberOpenChat(runId: string): void {
   const id = runId.trim();
   if (!id) return;
-  try {
-    localStorage.setItem(KEY, id);
-  } catch {
-    /* private mode */
-  }
-  try {
-    sessionStorage.removeItem(FRESH);
-  } catch {
-    /* ignore */
-  }
+  writeStorage(KEY, id, getBrowserStorage("local"));
+  removeStorage(FRESH, getBrowserStorage("session"));
 }
 
 export function clearOpenChat(): void {
-  try {
-    localStorage.removeItem(KEY);
-  } catch {
-    /* ignore */
-  }
-  try {
-    sessionStorage.setItem(FRESH, "1");
-  } catch {
-    /* ignore */
-  }
+  removeStorage(KEY, getBrowserStorage("local"));
+  writeStorage(FRESH, "1", getBrowserStorage("session"));
 }
 
 export function loadOpenChat(): string {
-  try {
-    if (
-      typeof sessionStorage !== "undefined" &&
-      sessionStorage.getItem(FRESH) === "1"
-    ) {
-      return "";
-    }
-  } catch {
-    /* ignore */
+  if (readStorage(FRESH, getBrowserStorage("session")) === "1") {
+    return "";
   }
-  try {
-    const saved =
-      typeof localStorage !== "undefined" ? localStorage.getItem(KEY) || "" : "";
-    if (saved.trim()) return saved.trim();
-  } catch {
-    /* ignore */
-  }
+  const saved = (readStorage(KEY, getBrowserStorage("local")) || "").trim();
+  if (saved) return saved;
   return sessionRunId();
 }

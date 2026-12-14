@@ -1,6 +1,13 @@
 /** Persistable Artifact rail width (% of desk-split). */
 
-export const RAIL_WIDTH_KEY = "liber-rail-width";
+import {
+  getBrowserStorage,
+  readStorage,
+  STORAGE_KEYS,
+  writeStorage,
+} from "../shared/storage";
+
+export const RAIL_WIDTH_KEY = STORAGE_KEYS.railWidth;
 /** Focused workbench: artifact dominates; chat is the assistant strip. */
 export const RAIL_WIDTH_DEFAULT = 62;
 export const RAIL_WIDTH_MIN = 40;
@@ -30,23 +37,19 @@ export function clampRailWidthInSplit(n: number, splitWidth: number): number {
 }
 
 export function loadRailWidth(): number {
-  try {
-    const raw = localStorage.getItem(RAIL_WIDTH_KEY);
-    if (!raw) return RAIL_WIDTH_DEFAULT;
-    const n = Number(raw);
-    if (!Number.isFinite(n)) return RAIL_WIDTH_DEFAULT;
-    // Migrate prior default (55) → focused-workbench default (62).
-    if (n === 55) return RAIL_WIDTH_DEFAULT;
-    return clampRailWidth(n);
-  } catch {
-    return RAIL_WIDTH_DEFAULT;
-  }
+  const raw = readStorage(RAIL_WIDTH_KEY, getBrowserStorage("local"));
+  if (!raw) return RAIL_WIDTH_DEFAULT;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return RAIL_WIDTH_DEFAULT;
+  // Migrate prior default (55) → focused-workbench default (62).
+  if (n === 55) return RAIL_WIDTH_DEFAULT;
+  return clampRailWidth(n);
 }
 
 export function saveRailWidth(n: number): void {
-  try {
-    localStorage.setItem(RAIL_WIDTH_KEY, String(clampRailWidth(n)));
-  } catch {
-    /* quota / private */
-  }
+  writeStorage(
+    RAIL_WIDTH_KEY,
+    String(clampRailWidth(n)),
+    getBrowserStorage("local"),
+  );
 }

@@ -1,4 +1,11 @@
-/** Liber deck style — localStorage + API payload (deck-only). */
+/** Deck style — storage + API payload (deck-only). */
+
+import {
+  getBrowserStorage,
+  readStorageJson,
+  STORAGE_KEYS,
+  writeStorageJson,
+} from "../../shared/storage";
 
 export type DeckStyle = {
   themePack: string;
@@ -21,7 +28,7 @@ export type DeckThemePackInfo = {
   swatches: string[];
 };
 
-const STORAGE_KEY = "liber.deckStyle.v1";
+const STORAGE_KEY = STORAGE_KEYS.deckStyle;
 
 export const DEFAULT_DECK_STYLE: DeckStyle = {
   themePack: "atelier",
@@ -97,39 +104,34 @@ function normHex(v: string): string {
 }
 
 export function loadDeckStyle(): DeckStyle {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_DECK_STYLE };
-    const parsed = JSON.parse(raw) as Partial<DeckStyle>;
-    return {
-      themePack: parsed.themePack || DEFAULT_DECK_STYLE.themePack,
-      structureId: parsed.structureId || undefined,
-      templateId: parsed.templateId || undefined,
-      primary: isHex(parsed.primary)
-        ? normHex(parsed.primary)
-        : DEFAULT_DECK_STYLE.primary,
-      accent: isHex(parsed.accent)
-        ? normHex(parsed.accent)
-        : DEFAULT_DECK_STYLE.accent,
-      background: isHex(parsed.background)
-        ? normHex(parsed.background)
-        : DEFAULT_DECK_STYLE.background,
-      text: isHex(parsed.text) ? normHex(parsed.text) : DEFAULT_DECK_STYLE.text,
-      fontTitle: parsed.fontTitle || DEFAULT_DECK_STYLE.fontTitle,
-      fontBody: parsed.fontBody || DEFAULT_DECK_STYLE.fontBody,
-      presetId: parsed.presetId,
-    };
-  } catch {
-    return { ...DEFAULT_DECK_STYLE };
-  }
+  const parsed = readStorageJson<Partial<DeckStyle> | null>(
+    STORAGE_KEY,
+    null,
+    getBrowserStorage("local"),
+  );
+  if (!parsed || typeof parsed !== "object") return { ...DEFAULT_DECK_STYLE };
+  return {
+    themePack: parsed.themePack || DEFAULT_DECK_STYLE.themePack,
+    structureId: parsed.structureId || undefined,
+    templateId: parsed.templateId || undefined,
+    primary: isHex(parsed.primary)
+      ? normHex(parsed.primary)
+      : DEFAULT_DECK_STYLE.primary,
+    accent: isHex(parsed.accent)
+      ? normHex(parsed.accent)
+      : DEFAULT_DECK_STYLE.accent,
+    background: isHex(parsed.background)
+      ? normHex(parsed.background)
+      : DEFAULT_DECK_STYLE.background,
+    text: isHex(parsed.text) ? normHex(parsed.text) : DEFAULT_DECK_STYLE.text,
+    fontTitle: parsed.fontTitle || DEFAULT_DECK_STYLE.fontTitle,
+    fontBody: parsed.fontBody || DEFAULT_DECK_STYLE.fontBody,
+    presetId: parsed.presetId,
+  };
 }
 
 export function saveDeckStyle(style: DeckStyle): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(style));
-  } catch {
-    /* ignore quota */
-  }
+  writeStorageJson(STORAGE_KEY, style, getBrowserStorage("local"));
 }
 
 export function applyPackToStyle(

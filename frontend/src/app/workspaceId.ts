@@ -1,11 +1,14 @@
 /** Per-browser workspace id (X-Workspace-Id) without login friction. */
 
-export const WORKSPACE_STORAGE_KEY = "liber_workspace_id";
+import {
+  getBrowserStorage,
+  readStorage,
+  STORAGE_KEYS,
+  writeStorage,
+  type StorageLike,
+} from "../shared/storage";
 
-type StorageLike = {
-  getItem: (key: string) => string | null;
-  setItem: (key: string, value: string) => void;
-};
+export const WORKSPACE_STORAGE_KEY = STORAGE_KEYS.workspaceId;
 
 function generateWorkspaceId(): string {
   const rand =
@@ -16,20 +19,14 @@ function generateWorkspaceId(): string {
 }
 
 export function getOrCreateWorkspaceId(storage?: StorageLike | null): string {
-  const s =
-    storage ??
-    (typeof window !== "undefined" ? window.localStorage : null);
-  try {
-    const existing = s?.getItem(WORKSPACE_STORAGE_KEY)?.trim() || "";
-    if (/^[A-Za-z0-9_-]{4,48}$/.test(existing)) {
-      return existing;
-    }
-    const created = generateWorkspaceId();
-    s?.setItem(WORKSPACE_STORAGE_KEY, created);
-    return created;
-  } catch {
-    return generateWorkspaceId();
+  const s = storage === undefined ? getBrowserStorage("local") : storage;
+  const existing = (readStorage(WORKSPACE_STORAGE_KEY, s) || "").trim();
+  if (/^[A-Za-z0-9_-]{4,48}$/.test(existing)) {
+    return existing;
   }
+  const created = generateWorkspaceId();
+  writeStorage(WORKSPACE_STORAGE_KEY, created, s);
+  return created;
 }
 
 export function shouldAttachWorkspaceHeader(

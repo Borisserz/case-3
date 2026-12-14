@@ -7,9 +7,17 @@ import { historyApi } from "../api/endpoints";
 import { FEATURES } from "../config/features";
 import type { RunResult } from "./liberTypes";
 
-const KEY = "liber-report-history";
-const FOLDERS_KEY = "liber-history-folders";
-const LAST = "liber-last-report";
+import {
+  getBrowserStorage,
+  readStorageJson,
+  STORAGE_KEYS,
+  writeStorage,
+  writeStorageJson,
+} from "../shared/storage";
+
+const KEY = STORAGE_KEYS.reportHistory;
+const FOLDERS_KEY = STORAGE_KEYS.historyFolders;
+const LAST = STORAGE_KEYS.lastReport;
 /** Sidebar page size — matches backend HISTORY_PAGE_DEFAULT. */
 export const HISTORY_PAGE_SIZE = 40;
 
@@ -64,40 +72,24 @@ function sortHistory(list: HistoryItem[]): HistoryItem[] {
 }
 
 export function loadHistory(): HistoryItem[] {
-  try {
-    const raw =
-      sessionStorage.getItem(KEY) ??
-      (typeof localStorage !== "undefined" ? localStorage.getItem(KEY) : null);
-    if (!raw) return [];
-    const list = JSON.parse(raw) as HistoryItem[];
-    if (!Array.isArray(list)) return [];
-    return sortHistory(
-      list.map((h) => ({
-        ...h,
-        pinned: Boolean(h.pinned),
-        folderId: h.folderId || null,
-      })),
-    );
-  } catch {
-    return [];
-  }
+  const list =
+    readStorageJson<HistoryItem[] | null>(KEY, null, getBrowserStorage("session")) ??
+    readStorageJson<HistoryItem[] | null>(KEY, null, getBrowserStorage("local"));
+  if (!Array.isArray(list)) return [];
+  return sortHistory(
+    list.map((h) => ({
+      ...h,
+      pinned: Boolean(h.pinned),
+      folderId: h.folderId || null,
+    })),
+  );
 }
 
 function writeHistory(list: HistoryItem[]): HistoryItem[] {
   const next = sortHistory(list);
   const serialized = JSON.stringify(next);
-  try {
-    sessionStorage.setItem(KEY, serialized);
-  } catch {
-    /* quota */
-  }
-  try {
-    if (typeof localStorage !== "undefined") {
-      localStorage.setItem(KEY, serialized);
-    }
-  } catch {
-    /* quota */
-  }
+  writeStorage(KEY, serialized, getBrowserStorage("session"));
+  writeStorage(KEY, serialized, getBrowserStorage("local"));
   return next;
 }
 
@@ -291,37 +283,27 @@ export async function syncServerHistory(
 }
 
 export function loadFolders(): HistoryFolder[] {
-  try {
-    const raw =
-      sessionStorage.getItem(FOLDERS_KEY) ??
-      (typeof localStorage !== "undefined"
-        ? localStorage.getItem(FOLDERS_KEY)
-        : null);
-    if (!raw) return [];
-    const list = JSON.parse(raw) as HistoryFolder[];
-    return Array.isArray(list)
-      ? list.sort((a, b) => a.name.localeCompare(b.name, "ru"))
-      : [];
-  } catch {
-    return [];
-  }
+  const list =
+    readStorageJson<HistoryFolder[] | null>(
+      FOLDERS_KEY,
+      null,
+      getBrowserStorage("session"),
+    ) ??
+    readStorageJson<HistoryFolder[] | null>(
+      FOLDERS_KEY,
+      null,
+      getBrowserStorage("local"),
+    );
+  return Array.isArray(list)
+    ? list.sort((a, b) => a.name.localeCompare(b.name, "ru"))
+    : [];
 }
 
 function writeFolders(list: HistoryFolder[]): HistoryFolder[] {
   const next = [...list].sort((a, b) => a.name.localeCompare(b.name, "ru"));
   const serialized = JSON.stringify(next);
-  try {
-    sessionStorage.setItem(FOLDERS_KEY, serialized);
-  } catch {
-    /* quota */
-  }
-  try {
-    if (typeof localStorage !== "undefined") {
-      localStorage.setItem(FOLDERS_KEY, serialized);
-    }
-  } catch {
-    /* quota */
-  }
+  writeStorage(FOLDERS_KEY, serialized, getBrowserStorage("session"));
+  writeStorage(FOLDERS_KEY, serialized, getBrowserStorage("local"));
   return next;
 }
 
@@ -362,13 +344,11 @@ export function deleteFolder(id: string): {
 }
 
 export function loadHistoryPayload(runId: string): StoredRun | null {
-  try {
-    const raw = sessionStorage.getItem(`liber-run-${runId}`);
-    if (!raw) return null;
-    return JSON.parse(raw) as StoredRun;
-  } catch {
-    return null;
-  }
+  return readStorageJson<StoredRun | null>(
+    `liber-run-${runId}`,
+    null,
+    getBrowserStorage("session"),
+  );
 }
 
 export type StoredUserTurn = {
@@ -385,26 +365,21 @@ export function saveUserTurn(runId: string, turn: StoredUserTurn): void {
   const photos = (turn.photos || []).filter(
     (p) => p.url && !p.url.startsWith("blob:"),
   );
-  try {
-    sessionStorage.setItem(
-      userTurnKey(runId),
-      JSON.stringify({ text: turn.text || "", photos }),
-    );
-  } catch {
-    /* quota */
-  }
+  writeStorageJson(
+    userTurnKey(runId),
+    { text: turn.text || "", photos },
+    getBrowserStorage("session"),
+  );
 }
 
 export function loadUserTurn(runId: string): StoredUserTurn | null {
-  try {
-    const raw = sessionStorage.getItem(userTurnKey(runId));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as StoredUserTurn;
-    if (!parsed || typeof parsed.text !== "string") return null;
-    return parsed;
-  } catch {
-    return null;
-  }
+  const parsed = readStorageJson<StoredUserTurn | null>(
+    userTurnKey(runId),
+    null,
+    getBrowserStorage("session"),
+  );
+  if (!parsed || typeof parsed.text !== "string") return null;
+  return parsed;
 }
 
 export function uploadedPhotoThumbs(
@@ -416,16 +391,10 @@ export function uploadedPhotoThumbs(
 }
 
 export function saveRunPayload(result: StoredRun): void {
-  try {
-    sessionStorage.setItem(LAST, JSON.stringify(result));
-    if (result.run_id) {
-      sessionStorage.setItem(
-        `liber-run-${result.run_id}`,
-        JSON.stringify(result),
-      );
-    }
-  } catch {
-    /* quota */
+  const session = getBrowserStorage("session");
+  writeStorageJson(LAST, result, session);
+  if (result.run_id) {
+    writeStorageJson(`liber-run-${result.run_id}`, result, session);
   }
 }
 

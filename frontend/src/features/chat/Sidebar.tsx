@@ -24,6 +24,7 @@ import {
   type HistoryFolder,
   type HistoryItem,
 } from "../../domain/reportHistory";
+import { getBrowserStorage } from "../../shared/storage";
 
 export type { HistoryItem, HistoryFolder };
 
@@ -418,7 +419,7 @@ export function Sidebar({
   const [releaseOpen, setReleaseOpen] = useState(false);
   const [releaseUnseen, setReleaseUnseen] = useState(() =>
     releaseIsUnseen(
-      readReleaseSeen(typeof localStorage === "undefined" ? null : localStorage),
+      readReleaseSeen(getBrowserStorage("local")),
       RELEASE_VERSION,
     ),
   );
@@ -683,10 +684,7 @@ export function Sidebar({
               : "liber-sidebar-release"
           }
           onClick={() => {
-            markReleaseSeen(
-              typeof localStorage === "undefined" ? null : localStorage,
-              RELEASE_VERSION,
-            );
+            markReleaseSeen(getBrowserStorage("local"), RELEASE_VERSION);
             setReleaseUnseen(false);
             setReleaseOpen(true);
           }}

@@ -39,6 +39,38 @@ export default defineConfig({
       input: {
         main: resolve(root, "index.html"),
       },
+      output: {
+        manualChunks(id: string) {
+          if (!id.includes("node_modules")) return undefined;
+          if (
+            id.includes("/node_modules/react/") ||
+            id.includes("/node_modules/react-dom/") ||
+            id.includes("/node_modules/scheduler/")
+          ) {
+            return "vendor-react";
+          }
+          if (
+            id.includes("/node_modules/framer-motion/") ||
+            id.includes("/node_modules/motion-dom/") ||
+            id.includes("/node_modules/motion-utils/")
+          ) {
+            return "vendor-motion";
+          }
+          if (id.includes("/node_modules/katex/")) {
+            return "vendor-katex";
+          }
+          if (id.includes("/node_modules/chart.js/")) {
+            return "vendor-charts";
+          }
+          if (id.includes("/node_modules/pdfjs-dist/")) {
+            return "vendor-pdf";
+          }
+          if (id.includes("/node_modules/@xyflow/")) {
+            return "vendor-xyflow";
+          }
+          return undefined;
+        },
+      },
     },
   },
   resolve: {

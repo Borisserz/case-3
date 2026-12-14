@@ -2,6 +2,8 @@
 
 /* premium-home-bust */
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -11,9 +13,6 @@ import {
 import { useReducedMotion } from "framer-motion";
 import { FEATURES } from "../config/features";
 import { ChatComposer } from "../features/chat/ChatComposer";
-import { DashboardPickModal } from "../features/dashboard/DashboardPickModal";
-import { DashboardReadModal } from "../features/dashboard/DashboardReadModal";
-import { SourceReadModal } from "../features/report/SourceReadModal";
 import { shotsSource, shotsTitle } from "../domain/dashboardCapture";
 import { composerPlaques, dropSourcePart } from "../domain/sourcePack";
 import { isExternalFileDrag, leftDropRoot } from "../domain/fileDrag";
@@ -31,10 +30,8 @@ import {
 } from "../domain/liberConstants";
 import { type LiberWorkMode } from "../domain/liberModes";
 import {
-  appendBotThinking,
   imageChipFromHealth,
   paradeHintFromHealth,
-  stageLabel,
 } from "../domain/runHelpers";
 import type {
   Health,
@@ -45,6 +42,8 @@ import type {
 } from "../domain/liberTypes";
 import { useArtifactHost } from "./useArtifactHost";
 import { useDeskBootstrap } from "./useDeskBootstrap";
+import { useDeskSettings } from "./useDeskSettings";
+import { useThinkingHeartbeat } from "./useThinkingHeartbeat";
 import { useChatChrome } from "./useChatChrome";
 import { useReportSession } from "./useReportSession";
 import { useSourceIngest } from "./useSourceIngest";
@@ -57,49 +56,43 @@ import { useDatabaseToggle } from "./useDatabaseToggle";
 import { useDashboardSession } from "./useDashboardSession";
 import { useSourceModal } from "./useSourceModal";
 import { useWindowDropWatchdog } from "./useWindowDropWatchdog";
-import { ArtifactRailContainer } from "./ArtifactRailContainer";
-import { DeckStyleSheet } from "../features/presentation/DeckStyleSheet";
-import {
-  loadDeckStyle,
-  saveDeckStyle,
-  type DeckStyle,
-  type DeckThemePackInfo,
-  FALLBACK_DECK_PACKS,
-} from "../features/presentation/deckStyle";
+import { DeskOverlays } from "./DeskOverlays";
 import { starterPromptForStructure } from "../features/presentation/deckTemplates";
-import { HelpModal } from "../shared/HelpModal";
-import { SettingsModal } from "../shared/SettingsModal";
 import { Sidebar } from "../features/chat/Sidebar";
+
+const ArtifactRailContainer = lazy(() =>
+  import("./ArtifactRailContainer").then((m) => ({
+    default: m.ArtifactRailContainer,
+  })),
+);
 
 export default function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [drag, setDrag] = useState(false);
-  // Chart type/style/title: model + ChartEditSheet (not Settings).
-  const [chartPalette, setChartPalette] = useState<string>(() => {
-    try {
-      return localStorage.getItem("liber.chartPalette.v1") || "atelier";
-    } catch {
-      return "atelier";
-    }
-  });
-  const [maxCharts, setMaxCharts] = useState(5);
-  const [maxDiagrams, setMaxDiagrams] = useState(5);
-  const [maxDiagramsCap, setMaxDiagramsCap] = useState(5);
-  const [maxImages, setMaxImages] = useState(2);
-  const [targetSlides, setTargetSlides] = useState(() => {
-    try {
-      const n = Number(localStorage.getItem("liber.slidesTarget.v1"));
-      if (Number.isFinite(n) && n >= 6 && n <= 24) return Math.round(n);
-    } catch {
-      /* ignore */
-    }
-    return 12;
-  });
-  const forbidCharts = false;
-  /** Photos on by default; health may raise budget / confirm Image API. */
-  const [forbidImages, setForbidImages] = useState(false);
-  const dryRun = false;
+  const {
+    chartPalette,
+    updateChartPalette,
+    maxCharts,
+    setMaxCharts,
+    maxDiagrams,
+    setMaxDiagrams,
+    maxDiagramsCap,
+    setMaxDiagramsCap,
+    maxImages,
+    setMaxImages,
+    targetSlides,
+    updateTargetSlides,
+    forbidCharts,
+    forbidImages,
+    setForbidImages,
+    dryRun,
+    deckStyle,
+    setDeckStyle,
+    persistDeckStyle,
+    deckPacks,
+    setDeckPacks,
+  } = useDeskSettings();
   const [chat, setChat] = useState("");
   /** Liber-attached photos for document figure slots. */
   const [attachPhotos, setAttachPhotos] = useState<File[]>([]);
@@ -136,14 +129,11 @@ export default function App() {
   const [downloadsPulseMsgId, setDownloadsPulseMsgId] = useState<string | null>(
     null,
   );
-  const [deckStyle, setDeckStyle] = useState<DeckStyle>(() => loadDeckStyle());
   const [deckStyleOpen, setDeckStyleOpen] = useState(false);
   const [workMode, setWorkMode] = useState<LiberWorkMode>(null);
   /** Julius chat rename — column head only; seeded then → preview.title */
   const [chatTitle, setChatTitle] = useState<string | null>(null);
   const [deckApplyHint, setDeckApplyHint] = useState<string | null>(null);
-  const [deckPacks, setDeckPacks] =
-    useState<DeckThemePackInfo[]>(FALLBACK_DECK_PACKS);
   const [, setHasStoredReport] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -546,40 +536,7 @@ export default function App() {
   const plaques =
     sourceDraft && !plaqueDismissed ? composerPlaques(sourceDraft) : [];
 
-  const pendingBot = msgs.find((m) => m.role === "bot" && m.pending);
-  const thinkingLabel =
-    pendingBot && pendingBot.role === "bot"
-      ? stageLabel(
-          pendingBot.pendingStage,
-          pendingBot.pendingDetail,
-          pendingBot.thinkingMode || "report",
-        )
-      : undefined;
-
-  // Micro-beats while a stage dwells — more varied phrases in the fold
-  useEffect(() => {
-    if (!busy || !pendingBot || pendingBot.role !== "bot") return;
-    const id = pendingBot.id;
-    const t = window.setInterval(() => {
-      setMsgs((list) =>
-        list.map((msg) => {
-          if (msg.id !== id || msg.role !== "bot" || !msg.pending) return msg;
-          return appendBotThinking(
-            msg,
-            msg.pendingStage,
-            msg.pendingDetail,
-            true,
-          );
-        }),
-      );
-    }, 3200);
-    return () => window.clearInterval(t);
-  }, [
-    busy,
-    pendingBot && pendingBot.role === "bot" ? pendingBot.id : null,
-    pendingBot && pendingBot.role === "bot" ? pendingBot.pendingStage : null,
-    pendingBot && pendingBot.role === "bot" ? pendingBot.pendingDetail : null,
-  ]);
+  const thinkingLabel = useThinkingHeartbeat({ busy, msgs, setMsgs });
 
   // Use railArtifact (not activeArtifact) so preview stays mounted while closing.
   const activeReportMsg =
@@ -812,8 +769,7 @@ export default function App() {
                   deckApplyHint={deckApplyHint}
                   onDismissDeckApplyHint={() => setDeckApplyHint(null)}
                   onUseDeckTemplate={(next, meta) => {
-                    setDeckStyle(next);
-                    saveDeckStyle(next);
+                    persistDeckStyle(next);
                     const prompt =
                       meta.starterPrompt ||
                       starterPromptForStructure(next.structureId);
@@ -865,77 +821,68 @@ export default function App() {
                   }}
                   onOpenDashboard={FEATURES.enableBi ? openFreshDashboard : undefined}
                 />
-                {FEATURES.enableBi && dashboardOpen ? (
-                  <DashboardPickModal
-                    onClose={closeDashboard}
-                    onShot={onDashboardShot}
-                    shotCount={openDashboardShots.length}
-                    shots={openDashboardShots}
-                    onRemoveShot={removeActiveShot}
-                    viewerUrl={phraseViewer}
-                    onOpened={setActiveViewer}
-                  />
-                ) : null}
               </div>
 
               {railArtifact && (
-                <ArtifactRailContainer
-                  railArtifact={railArtifact}
-                  railExiting={railExiting}
-                  finishArtifactClose={finishArtifactClose}
-                  activeReportMsg={activeReportMsg}
-                  activeReport={activeReport}
-                  sourceDraft={sourceDraft}
-                  setSourceDraft={setSourceDraft}
-                  setActiveArtifact={setActiveArtifact}
-                  setMsgs={setMsgs}
-                  railSourceText={railSourceText}
-                  railSourceTitle={railSourceTitle}
-                  reportSourceAttachment={reportSourceAttachment}
-                  reportSourceDocs={reportSourceDocs}
-                  onOpenSourceDoc={openFromRail}
-                  palettes={palettes}
-                  catalogTypes={catalog}
-                  chartPalette={chartPalette}
-                  editBusy={editBusy}
-                  editError={editError}
-                  setEditError={setEditError}
-                  downloadsPulseMsgId={downloadsPulseMsgId}
-                  narrowRail={narrowRail}
-                  railWidthPct={railWidthPct}
-                  setRailWidthPct={setRailWidthPct}
-                  setArtifactTab={setArtifactTab}
-                  selectDiagram={selectDiagram}
-                  deckDocsDirty={deckDocsDirty}
-                  setDeckDocsDirty={setDeckDocsDirty}
-                  closeArtifact={closeArtifact}
-                  editFigure={editFigure}
-                  recolorCharts={recolorCharts}
-                  editImage={editImage}
-                  uploadFigure={uploadFigure}
-                  deleteFigure={deleteFigure}
-                  editTable={editTable}
-                  editParagraph={editParagraph}
-                  insertParagraph={insertParagraph}
-                  insertHeading={insertHeading}
-                  editHeading={editHeading}
-                  editTitle={editTitle}
-                  editHistory={editHistory}
-                  undoEdit={undoEdit}
-                  redoEdit={redoEdit}
-                  clearEditHistory={clearEditHistory}
-                  setEditHistory={setEditHistory}
-                  reportEditMode={reportEditMode}
-                  finishEditBusy={finishEditBusy}
-                  setFinishEditBusy={setFinishEditBusy}
-                  setReportEditMode={setReportEditMode}
-                  finishEditSession={finishEditSession}
-                  discardEdits={discardEdits}
-                  editList={editList}
-                  setUndoOffer={setUndoOffer}
-                  rememberRun={rememberRun}
-                  setToast={setToast}
-                />
+                <Suspense fallback={null}>
+                  <ArtifactRailContainer
+                    railArtifact={railArtifact}
+                    railExiting={railExiting}
+                    finishArtifactClose={finishArtifactClose}
+                    activeReportMsg={activeReportMsg}
+                    activeReport={activeReport}
+                    sourceDraft={sourceDraft}
+                    setSourceDraft={setSourceDraft}
+                    setActiveArtifact={setActiveArtifact}
+                    setMsgs={setMsgs}
+                    railSourceText={railSourceText}
+                    railSourceTitle={railSourceTitle}
+                    reportSourceAttachment={reportSourceAttachment}
+                    reportSourceDocs={reportSourceDocs}
+                    onOpenSourceDoc={openFromRail}
+                    palettes={palettes}
+                    catalogTypes={catalog}
+                    chartPalette={chartPalette}
+                    editBusy={editBusy}
+                    editError={editError}
+                    setEditError={setEditError}
+                    downloadsPulseMsgId={downloadsPulseMsgId}
+                    narrowRail={narrowRail}
+                    railWidthPct={railWidthPct}
+                    setRailWidthPct={setRailWidthPct}
+                    setArtifactTab={setArtifactTab}
+                    selectDiagram={selectDiagram}
+                    deckDocsDirty={deckDocsDirty}
+                    setDeckDocsDirty={setDeckDocsDirty}
+                    closeArtifact={closeArtifact}
+                    editFigure={editFigure}
+                    recolorCharts={recolorCharts}
+                    editImage={editImage}
+                    uploadFigure={uploadFigure}
+                    deleteFigure={deleteFigure}
+                    editTable={editTable}
+                    editParagraph={editParagraph}
+                    insertParagraph={insertParagraph}
+                    insertHeading={insertHeading}
+                    editHeading={editHeading}
+                    editTitle={editTitle}
+                    editHistory={editHistory}
+                    undoEdit={undoEdit}
+                    redoEdit={redoEdit}
+                    clearEditHistory={clearEditHistory}
+                    setEditHistory={setEditHistory}
+                    reportEditMode={reportEditMode}
+                    finishEditBusy={finishEditBusy}
+                    setFinishEditBusy={setFinishEditBusy}
+                    setReportEditMode={setReportEditMode}
+                    finishEditSession={finishEditSession}
+                    discardEdits={discardEdits}
+                    editList={editList}
+                    setUndoOffer={setUndoOffer}
+                    rememberRun={rememberRun}
+                    setToast={setToast}
+                  />
+                </Suspense>
               )}
               {railCollapsed && !railArtifact && !narrowRail ? (
                 <button
@@ -953,42 +900,34 @@ export default function App() {
         </div>
       </div>
 
-      <DeckStyleSheet
-        open={deckStyleOpen}
-        style={deckStyle}
-        packs={deckPacks}
-        withTemplates={msgs.length > 0}
-        onChange={setDeckStyle}
-        onClose={() => setDeckStyleOpen(false)}
-        onSave={(s) => {
-          setDeckStyle(s);
-          saveDeckStyle(s);
+      <DeskOverlays
+        deckStyleOpen={deckStyleOpen}
+        deckStyle={deckStyle}
+        deckPacks={deckPacks}
+        hasMessages={msgs.length > 0}
+        onChangeDeckStyle={setDeckStyle}
+        onCloseDeckStyle={() => setDeckStyleOpen(false)}
+        onSaveDeckStyle={(s) => {
+          persistDeckStyle(s);
           showToast("Стиль презентации сохранён", 2200);
         }}
-      />
-
-      {dashboardRead ? (
-        <DashboardReadModal
-          title={dashboardRead.title}
-          text={dashboardRead.text}
-          onClose={closeDashboardRead}
-        />
-      ) : null}
-
-      {sourceReadDocs?.length ? (
-        <SourceReadModal
-          docs={sourceReadDocs}
-          startIndex={sourceReadAt}
-          onClose={closeSourceRead}
-          onSave={saveSourceRead}
-        />
-      ) : null}
-
-      <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
-
-      <SettingsModal
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
+        dashboardOpen={dashboardOpen}
+        onCloseDashboard={closeDashboard}
+        onDashboardShot={onDashboardShot}
+        openDashboardShots={openDashboardShots}
+        onRemoveDashboardShot={removeActiveShot}
+        phraseViewer={phraseViewer}
+        onDashboardOpened={setActiveViewer}
+        dashboardRead={dashboardRead}
+        onCloseDashboardRead={closeDashboardRead}
+        sourceReadDocs={sourceReadDocs}
+        sourceReadAt={sourceReadAt}
+        onCloseSourceRead={closeSourceRead}
+        onSaveSourceRead={saveSourceRead}
+        helpOpen={helpOpen}
+        onCloseHelp={() => setHelpOpen(false)}
+        settingsOpen={settingsOpen}
+        onCloseSettings={() => setSettingsOpen(false)}
         maxCharts={maxCharts}
         onMaxCharts={setMaxCharts}
         maxImages={maxImages}
@@ -997,31 +936,12 @@ export default function App() {
         onMaxDiagrams={setMaxDiagrams}
         maxDiagramsCap={maxDiagramsCap}
         targetSlides={targetSlides}
-        onTargetSlides={(n) => {
-          const next = Math.max(6, Math.min(24, Math.round(Number(n)) || 12));
-          setTargetSlides(next);
-          try {
-            localStorage.setItem("liber.slidesTarget.v1", String(next));
-          } catch {
-            /* ignore */
-          }
-        }}
+        onTargetSlides={updateTargetSlides}
         palettes={palettes}
         chartPalette={chartPalette}
-        onChartPalette={(p) => {
-          setChartPalette(p);
-          try {
-            localStorage.setItem("liber.chartPalette.v1", p);
-          } catch {
-            /* ignore */
-          }
-        }}
+        onChartPalette={updateChartPalette}
         health={health}
-        paradeHint={
-          health?.ok && (health.mode === "mock" || health.vision_ok)
-            ? `Готово: ${paradeHint}`
-            : `Сейчас: ${paradeHint}`
-        }
+        paradeHint={paradeHint}
       />
     </div>
   );

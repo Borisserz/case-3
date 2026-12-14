@@ -26,7 +26,7 @@ React 19 + TypeScript + Vite SPA.
 | `VITE_ENABLE_DB` | `0` | `1` — включает переключатель `База данных` |
 | `VITE_ENABLE_PRESENTATIONS` | `1` | `0` — скрывает режим презентаций в композере |
 | `VITE_DASHBOARD_VIEWER_URL` | `""` | Базовый URL Stimulsoft viewer (только при `VITE_ENABLE_BI=1`) |
-| `CASE3_API_URL` | `http://127.0.0.1:8000` | Target для Vite dev proxy (`/api` → бэкенд) |
+| `API_URL` | `http://127.0.0.1:8000` | Target для Vite dev proxy (`/api` → бэкенд, поддерживается и `CASE3_API_URL`) |
 
 ## Архитектура `src/`
 
@@ -37,14 +37,14 @@ React 19 + TypeScript + Vite SPA.
   - `sse.ts` (`openSseStream` на базе `fetch` + `ReadableStream`, передаёт заголовки в отличие от `EventSource`)
   - `endpoints.ts` (`systemApi`, `historyApi`, `runsApi`, `editsApi`, `slidesApi`, `diagramsApi`, `sourceApi`, `dashboardApi`)
   - `runEvents.ts`, `summaryStream.ts`, `mockChat.ts`
-- `src/app/` — оркестрация рабочего стола (`App.tsx`, `useLiberRun.ts`, `runReviseTurn.ts`, `runLiveEvents.ts`, `runStreamWatchers.ts`, `runMockTurn.ts`, `ArtifactRailContainer.tsx`, `useReportHistory.ts`, `useDashboardSession.ts`, `useSourceModal.ts`, `useDatabaseToggle.ts`, `useWindowDropWatchdog.ts`).
+- `src/app/` — оркестрация рабочего стола (`App.tsx`, `useDeskSettings.ts`, `useThinkingHeartbeat.ts`, lazy `DeskOverlays.tsx`, `useLiberRun.ts`, `runReviseTurn.ts`, `runLiveEvents.ts`, `runStreamWatchers.ts`, `runMockTurn.ts`, lazy `ArtifactRailContainer.tsx`, `useReportHistory.ts`, `useDashboardSession.ts`, `useSourceModal.ts`, `useDatabaseToggle.ts`, `useWindowDropWatchdog.ts`).
 - `src/features/` — UI-модули по доменам:
   - `chat/` (`ChatComposer`, `ChatMessages`, `Sidebar`, `ThinkingFold`, `PipelineFlow`, `lightMd`, …)
   - `report/` (`ArtifactRail`, `ArtifactRailHeader`, `ArtifactMediaBody`, `ReportBody`, `ReportTableBlock`, `ReportFigureBlock`, `LiveChart`, `PdfViewerModal`, …)
   - `diagram/` (`DiagramEditor`, `DiagramFullscreen`, `MermaidView`, `diagramIr`, `diagramLayout`, …)
   - `presentation/` (`PresentationPane`, `PresentationHeader`, `PresentationMediaSheets`, `usePresentationHotkeys`, `DeckCanvas`, `DeckSlideParts`, `DeckSlideLayouts`, `useDeckMutations`, …)
   - `dashboard/` (`DashboardChatCard`, `DashboardPickModal`, `DashboardReadModal`)
-- `src/shared/` — переиспользуемые UI-примитивы и утилиты (`ErrorBoundary` + CSS Modules `ErrorBoundary.module.css`, `ConfirmModal`, `SettingsModal`, `HelpModal`, `ReleaseSheet`, `useFocusTrap`, `icons`). Новые компоненты оформляются через `*.module.css`.
+- `src/shared/` — переиспользуемые UI-примитивы и утилиты (`storage.ts` с централизованным доступом к `localStorage`/`sessionStorage`, `ErrorBoundary` + CSS Modules `ErrorBoundary.module.css`, `ConfirmModal`, `SettingsModal`, `HelpModal`, `ReleaseSheet`, `useFocusTrap`, `icons`). Новые компоненты оформляются через `*.module.css`.
 - `src/domain/` — чистая доменная логика и unit-тесты (без React/DOM).
 - `src/lib/` — общие хелперы (`sanitizeHtml.ts` на базе DOMPurify, `csvExport.ts`).
 - `src/test/` — setup для Vitest UI-тестов (`setupUiTests.ts`, `vitest.config.ts`).
