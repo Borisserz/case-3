@@ -8,6 +8,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import DOMPurify from "dompurify";
+import { fetchAssetText } from "../../api/client";
 
 type Props = {
   html?: string;
@@ -443,10 +444,7 @@ let chartUmdPromise: Promise<string> | null = null;
 
 function loadChartUmdSource(): Promise<string> {
   if (!chartUmdPromise) {
-    chartUmdPromise = fetch("/vendor/chart.umd.min.js").then(async (res) => {
-      if (!res.ok) throw new Error(`Chart.js load failed (${res.status})`);
-      return res.text();
-    });
+    chartUmdPromise = fetchAssetText("/vendor/chart.umd.min.js");
   }
   return chartUmdPromise;
 }

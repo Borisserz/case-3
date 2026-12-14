@@ -207,7 +207,7 @@ async (override?: string, quiet?: { sourceText: string; outputMode: "chat"; titl
     modeToOutputMode(workMode) !== "diagram";
   if (wantsPhotos && health && !imageChip.ok) {
     setToast(
-      health.image_api_configured || health.kandinsky_configured
+      health.image_api_configured
         ? "Сервис изображений не отвечает — соберу без фото"
         : "Генерация изображений отключена",
     );

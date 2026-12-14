@@ -6,7 +6,8 @@ import react from "@vitejs/plugin-react";
 
 const dayjsEsm = fileURLToPath(new URL("./node_modules/dayjs/esm/", import.meta.url));
 const root = fileURLToPath(new URL(".", import.meta.url));
-const apiTarget = process.env.CASE3_API_URL || "http://127.0.0.1:8000";
+const apiTarget =
+  process.env.API_URL || process.env.CASE3_API_URL || "http://127.0.0.1:8000";
 let warnedProxyDown = false;
 
 /**
@@ -25,7 +26,7 @@ function vendorAssetsCopy(): Plugin {
     copyFileSync(chartSrc, chartDest);
   };
   return {
-    name: "case3-vendor-assets-copy",
+    name: "inspectra-vendor-assets-copy",
     buildStart: copy,
     configureServer: copy,
   };

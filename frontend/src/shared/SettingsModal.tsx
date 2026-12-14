@@ -12,17 +12,13 @@ export type DeskProbeSnapshot = {
 };
 
 export type HealthSnapshot = {
-  docker_ok: boolean;
-  playwright_ok: boolean;
-  vision_configured: boolean;
+  ok?: boolean;
+  mode?: "mock" | "api";
+  vision_configured?: boolean;
   vision_ok?: boolean;
   image_api_configured?: boolean;
-  kandinsky_configured?: boolean;
   image_api_ok?: boolean;
   image_api_error?: string | null;
-  docker_error?: string | null;
-  soffice_ok?: boolean;
-  soffice_hint?: string | null;
   probes?: DeskProbeSnapshot[];
 };
 
@@ -35,7 +31,7 @@ type Props = {
   onMaxImages: (n: number) => void;
   maxDiagrams: number;
   onMaxDiagrams: (n: number) => void;
-  /** Hard ceiling from API ``defaults.max_diagrams_cap`` (CASE3_MAX_DIAGRAMS). */
+  /** Hard ceiling from API `defaults.max_diagrams_cap`. */
   maxDiagramsCap?: number;
   targetSlides: number;
   onTargetSlides: (n: number) => void;
@@ -225,73 +221,52 @@ export function SettingsModal({
             {health && (
               <ul className="desk-health-list">
                 {(
-                  health.probes || [
-                    {
-                      id: "vision",
-                      label: "Языковая модель",
-                      status: health.vision_ok
-                        ? "green"
-                        : health.vision_configured
-                          ? "amber"
-                          : "red",
-                      hint: health.vision_configured
-                        ? null
-                        : "Сервис модели не настроен",
-                    },
-                    {
-                      id: "image",
-                      label: "Генерация фото",
-                      status: health.image_api_ok
-                        ? "green"
-                        : "amber",
-                      hint: health.image_api_ok ? null : "Сервис изображений не подключён",
-                    },
-                    {
-                      id: "docker",
-                      label: "Сборка PDF",
-                      status: health.docker_ok ? "green" : "red",
-                      hint: health.docker_ok ? null : "Модуль печати PDF недоступен",
-                    },
-                    {
-                      id: "soffice",
-                      label: "Конвертация офисных файлов",
-                      status: health.soffice_ok ? "green" : "amber",
-                      hint: health.soffice_ok ? null : "Офисный конвертер недоступен",
-                    },
-                    {
-                      id: "playwright",
-                      label: "Отрисовка графиков и слайдов",
-                      status: health.playwright_ok ? "green" : "red",
-                      hint: health.playwright_ok ? null : "Компонент отрисовки недоступен",
-                    },
-                  ]
+                  health.probes?.length
+                    ? health.probes
+                    : health.mode === "mock"
+                      ? [
+                          {
+                            id: "mode",
+                            label: "Режим работы",
+                            status: "green",
+                            hint: "Локальный режим (без бэкенда)",
+                          },
+                        ]
+                      : [
+                          {
+                            id: "vision",
+                            label: "Языковая модель",
+                            status: health.vision_ok
+                              ? "green"
+                              : health.vision_configured
+                                ? "amber"
+                                : "red",
+                            hint: health.vision_ok
+                              ? null
+                              : "Сервис модели не настроен",
+                          },
+                          ...(health.image_api_configured
+                            ? [
+                                {
+                                  id: "image",
+                                  label: "Генерация фото",
+                                  status: health.image_api_ok ? "green" : "amber",
+                                  hint: health.image_api_ok
+                                    ? null
+                                    : "Сервис изображений не подключён",
+                                },
+                              ]
+                            : []),
+                        ]
                 ).map((p) => {
-                  const friendlyLabel: Record<string, string> = {
-                    vision: "Языковая модель",
-                    image: "Генерация фото",
-                    docker: "Сборка PDF",
-                    soffice: "Конвертация офисных файлов",
-                    playwright: "Отрисовка графиков и слайдов",
-                  };
-                  const friendlyHint: Record<string, string> = {
-                    vision: "Сервис языковой модели недоступен или не настроен",
-                    image: "Иллюстрации не подключены — отчёты и слайды собираются без них",
-                    docker: "Модуль печати PDF недоступен",
-                    soffice: "Офисный конвертер недоступен — слайды собираются как изображения",
-                    playwright: "Компонент отрисовки графиков недоступен",
-                  };
-                  const label = friendlyLabel[p.id] || p.label;
-                  const hint =
-                    p.status === "green"
-                      ? null
-                      : friendlyHint[p.id] || p.hint;
+                  const hint = p.hint || null;
                   return (
                     <li key={p.id} className="desk-health-row">
                       <span
                         className={`desk-health-dot is-${p.status}`}
                         aria-hidden
                       />
-                      <span className="desk-health-label">{label}</span>
+                      <span className="desk-health-label">{p.label}</span>
                       <span className={`desk-health-val is-${p.status}`}>
                         {p.status === "green"
                           ? "готово"

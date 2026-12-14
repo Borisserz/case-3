@@ -1018,7 +1018,7 @@ export default function App() {
         }}
         health={health}
         paradeHint={
-          health?.vision_ok && health?.docker_ok
+          health?.ok && (health.mode === "mock" || health.vision_ok)
             ? `Готово: ${paradeHint}`
             : `Сейчас: ${paradeHint}`
         }

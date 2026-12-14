@@ -29,11 +29,16 @@ export function useDeskBootstrap({
     if (FEATURES.mockChat) {
       setHealth({
         ok: true,
-        docker_ok: true,
-        playwright_ok: true,
+        mode: "mock",
         vision_configured: false,
-        kandinsky_configured: false,
-        docker_error: null,
+        probes: [
+          {
+            id: "mode",
+            label: "Режим работы",
+            status: "green",
+            hint: "Локальный режим (VITE_MOCK_CHAT=1)",
+          },
+        ],
       });
       return;
     }
@@ -55,10 +60,7 @@ export function useDeskBootstrap({
           setMaxDiagramsCap(d.max_diagrams_cap);
         if (d && typeof d.max_images === "number") {
           setMaxImages(d.max_images);
-          if (
-            d.max_images > 0 &&
-            (data.image_api_configured || data.kandinsky_configured)
-          ) {
+          if (d.max_images > 0 && data.image_api_configured) {
             setForbidImages(false);
           }
         }
@@ -67,11 +69,16 @@ export function useDeskBootstrap({
         if (!cancelled) {
           setHealth({
             ok: false,
-            docker_ok: false,
-            playwright_ok: false,
+            mode: "api",
             vision_configured: false,
-            kandinsky_configured: false,
-            docker_error: "Сервер временно недоступен",
+            probes: [
+              {
+                id: "api",
+                label: "Сервер API",
+                status: "red",
+                hint: "Сервер временно недоступен",
+              },
+            ],
           });
         }
       });

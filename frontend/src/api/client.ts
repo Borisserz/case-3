@@ -50,3 +50,20 @@ export async function apiJson<T = unknown>(
   }
   return payload as T;
 }
+
+export async function fetchAssetText(url: string): Promise<string> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Asset load failed (${res.status})`);
+  return res.text();
+}
+
+export async function fetchAssetBlob(url: string): Promise<Blob> {
+  const target = url.startsWith("/api/") ? apiUrl(url) : url;
+  const headers = new Headers();
+  if (url.startsWith("/api/")) {
+    headers.set("X-Workspace-Id", getOrCreateWorkspaceId());
+  }
+  const res = await fetch(target, { headers });
+  if (!res.ok) throw new Error(`Asset download failed (${res.status})`);
+  return res.blob();
+}

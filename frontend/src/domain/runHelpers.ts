@@ -389,51 +389,44 @@ export function formatApiDetailError(
 }
 
 export function paradeHintFromHealth(health: {
+  mode?: "mock" | "api";
   vision_configured?: boolean;
   vision_ok?: boolean;
-  docker_ok?: boolean;
-  playwright_ok?: boolean;
-  soffice_ok?: boolean;
   image_api_configured?: boolean;
-  kandinsky_configured?: boolean;
   image_api_ok?: boolean;
   image_api_error?: string | null;
+  probes?: Array<{ id: string; label: string; status: string }>;
 } | null): string {
   if (!health) return "проверка сервисов…";
-  const imageConfigured =
-    health.image_api_configured || health.kandinsky_configured;
-  let visionBit: string | null = null;
-  if (health.vision_ok) visionBit = "Модель готова";
-  else if (health.vision_configured) visionBit = "Модель отвечает медленно";
-  let imageBit: string | null = null;
-  if (imageConfigured) {
-    imageBit = health.image_api_ok ? "Фото готовы" : "Фото недоступны";
-  }
-  return (
-    [
-      visionBit,
-      health.docker_ok ? "PDF" : null,
-      health.playwright_ok ? "Графики" : null,
-      health.soffice_ok ? "Слайды" : null,
-      imageBit,
-    ]
-      .filter(Boolean)
-      .join(" · ") || "сервисы не готовы"
-  );
+  if (health.mode === "mock") return "локальный режим (без бэкенда)";
+  const visionBit = health.vision_ok
+    ? "Модель готова"
+    : health.vision_configured
+      ? "Модель отвечает медленно"
+      : null;
+  const imageBit = health.image_api_configured
+    ? health.image_api_ok
+      ? "Фото готовы"
+      : "Фото недоступны"
+    : null;
+  const parts = [visionBit, imageBit].filter(Boolean);
+  if (parts.length > 0) return parts.join(" · ");
+  const readyProbes = (health.probes || [])
+    .filter((p) => p.status === "green")
+    .map((p) => p.label);
+  return readyProbes.join(" · ") || "сервисы не готовы";
 }
 
 /** Compact chip label for sidebar / composer. */
 export function imageChipFromHealth(health: {
   image_api_configured?: boolean;
-  kandinsky_configured?: boolean;
   image_api_ok?: boolean;
   image_api_error?: string | null;
 } | null): { label: string; ok: boolean; hint: string } {
   if (!health) {
     return { label: "", ok: false, hint: "Проверка сервиса изображений…" };
   }
-  const configured =
-    health.image_api_configured || health.kandinsky_configured;
+  const configured = Boolean(health.image_api_configured);
   if (!configured) {
     return {
       label: "",

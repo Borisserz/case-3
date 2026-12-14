@@ -2,6 +2,7 @@
 
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { fetchAssetBlob } from "../../api/client";
 import { runsApi, slidesApi } from "../../api/endpoints";
 import type { ChartEditRequest, PaletteInfo } from "../report/ChartEditSheet";
 import { DeckCanvas, type DeckMediaKind } from "./DeckCanvas";
@@ -545,8 +546,7 @@ export function PresentationPane({
   const handleDownloadPng = useCallback(async () => {
     if (fileBehind || !currentPng) return;
     try {
-      const res = await fetch(currentPng);
-      const blob = await res.blob();
+      const blob = await fetchAssetBlob(currentPng);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -569,8 +569,7 @@ export function PresentationPane({
   const handleCopyPng = useCallback(async () => {
     if (fileBehind || !currentPng) return;
     try {
-      const res = await fetch(currentPng);
-      const blob = await res.blob();
+      const blob = await fetchAssetBlob(currentPng);
       await navigator.clipboard.write([
         new ClipboardItem({ "image/png": blob }),
       ]);

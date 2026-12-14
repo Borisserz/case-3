@@ -24,29 +24,22 @@ export type DeskProbe = {
 
 export type Health = {
   ok: boolean;
-  docker_ok: boolean;
-  playwright_ok: boolean;
-  vision_configured: boolean;
+  mode?: "mock" | "api";
+  vision_configured?: boolean;
   vision_ok?: boolean;
   vision_error?: string | null;
-  kandinsky_configured: boolean;
   image_api_configured?: boolean;
   /** Live probe of IMAGE_API_BASE_URL (short timeout). */
   image_api_ok?: boolean;
   image_api_error?: string | null;
   image_api_base_url?: string | null;
-  docker_error?: string | null;
-  playwright_error?: string | null;
-  soffice_ok?: boolean;
-  soffice_path?: string | null;
-  soffice_hint?: string | null;
   probes?: DeskProbe[];
   chart_types?: string[];
   chart_palettes?: PaletteInfo[];
   defaults?: {
     max_charts?: number;
     max_diagrams?: number;
-    /** Settings input max for schemas (CASE3_MAX_DIAGRAMS hard ceiling). */
+    /** Settings input max for schemas. */
     max_diagrams_cap?: number;
     max_images?: number;
   };
