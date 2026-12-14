@@ -2,6 +2,7 @@
 
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { diagramsApi, editsApi, runsApi, slidesApi } from "./api/endpoints";
 import {
   ChartEditSheet,
   type ChartEditRequest,
@@ -292,7 +293,8 @@ export function PresentationPane({
 
   useEffect(() => {
     let cancelled = false;
-    void fetch(`/api/runs/${encodeURIComponent(runId)}/slides`)
+    void slidesApi
+      .get(runId)
       .then((r) => r.json())
       .then(
         (body: {
@@ -331,7 +333,7 @@ export function PresentationPane({
   }, [runId]);
 
   const refreshSlidesNow = useCallback(async (): Promise<DeckIR | null> => {
-    const g = await fetch(`/api/runs/${encodeURIComponent(runId)}/slides`);
+    const g = await slidesApi.get(runId);
     const gBody = await g.json().catch(() => ({}));
     if (!g.ok) return null;
     const pngs = Array.isArray(gBody.slide_pngs)
@@ -386,10 +388,7 @@ export function PresentationPane({
     async (path: "undo" | "redo") => {
       setSaveError(null);
       try {
-        const r = await fetch(
-          `/api/runs/${encodeURIComponent(runId)}/${path}?rebuild=0`,
-          { method: "POST" },
-        );
+        const r = await editsApi.undoOrRedo(runId, path, { rebuild: false });
         const data = await r.json().catch(() => ({}));
         if (!r.ok) {
           throw new Error(
@@ -434,7 +433,7 @@ export function PresentationPane({
     let cancelled = false;
     void (async () => {
       try {
-        const g = await fetch(`/api/runs/${encodeURIComponent(runId)}/slides`);
+        const g = await slidesApi.get(runId);
         const gBody = await g.json().catch(() => ({}));
         if (cancelled || !g.ok) return;
         const pngs = Array.isArray(gBody.slide_pngs)
@@ -478,7 +477,7 @@ export function PresentationPane({
       let done = false;
       for (let i = 0; i < 120; i++) {
         await new Promise((res) => setTimeout(res, 500));
-        const g = await fetch(`/api/runs/${encodeURIComponent(runId)}/slides`);
+        const g = await slidesApi.get(runId);
         const gBody = await g.json().catch(() => ({}));
         if (gBody.slides_status === "ok") {
           const pngs = (gBody.slide_pngs as string[]) || [];
@@ -525,10 +524,7 @@ export function PresentationPane({
     setSaving(true);
     setSaveError(null);
     try {
-      const r = await fetch(
-        `/api/runs/${encodeURIComponent(runId)}/slides/rebuild`,
-        { method: "POST" },
-      );
+      const r = await slidesApi.rebuild(runId);
       const body = await r.json().catch(() => ({}));
       if (!r.ok) {
         throw new Error(
@@ -678,14 +674,7 @@ export function PresentationPane({
       setSaveError(null);
       const task = (async () => {
         try {
-          const r = await fetch(
-            `/api/runs/${encodeURIComponent(runId)}/slides/ir?rebuild=0`,
-            {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ slides }),
-            },
-          );
+          const r = await slidesApi.updateIr(runId, { slides }, false);
           const body = await r.json().catch(() => ({}));
           if (!r.ok) {
             throw new Error(
@@ -778,19 +767,12 @@ export function PresentationPane({
       try {
         let accepted = req.acceptedHtml || "";
         for (let attempt = 0; attempt < 2; attempt++) {
-          const res = await fetch(
-            `/api/runs/${encodeURIComponent(runId)}/charts/${encodeURIComponent(req.figureId)}/edit`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                chart_type: req.chartType,
-                palette: req.palette,
-                style: req.styleNotes,
-                accepted_html: accepted,
-              }),
-            },
-          );
+          const res = await editsApi.chartEdit(runId, req.figureId, {
+            chart_type: req.chartType,
+            palette: req.palette,
+            style: req.styleNotes,
+            accepted_html: accepted,
+          });
           const data = await res.json().catch(() => ({}));
           if (!res.ok) {
             const changed =
@@ -848,18 +830,11 @@ export function PresentationPane({
       setSaving(true);
       setSaveError(null);
       try {
-        const res = await fetch(
-          `/api/runs/${encodeURIComponent(runId)}/figures/${encodeURIComponent(req.figureId)}/edit`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              mode: req.mode,
-              prompt: req.prompt,
-              caption: req.caption,
-            }),
-          },
-        );
+        const res = await editsApi.figureEdit(runId, req.figureId, {
+          mode: req.mode,
+          prompt: req.prompt,
+          caption: req.caption,
+        });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           throw new Error(
@@ -899,13 +874,7 @@ export function PresentationPane({
         if (caption) {
           form.append("caption", caption);
         }
-        const res = await fetch(
-          `/api/runs/${encodeURIComponent(runId)}/figures/${encodeURIComponent(openMediaId)}/upload`,
-          {
-            method: "POST",
-            body: form,
-          },
-        );
+        const res = await editsApi.figureUpload(runId, openMediaId, form);
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           throw new Error(
@@ -938,7 +907,8 @@ export function PresentationPane({
   useEffect(() => {
     if (openMediaKind !== "diagram" || !openMediaId || openDiagram) return;
     let cancelled = false;
-    void fetch(`/api/runs/${encodeURIComponent(runId)}/status`)
+    void runsApi
+      .status(runId)
       .then((r) => r.json())
       .then((body: { diagrams?: DiagramResult[] }) => {
         if (cancelled || !Array.isArray(body.diagrams)) return;
@@ -959,14 +929,7 @@ export function PresentationPane({
       setDiagramError(null);
       setSaveError(null);
       try {
-        const res = await fetch(
-          `/api/runs/${encodeURIComponent(runId)}/diagrams/${encodeURIComponent(openMediaId)}/edit`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ mermaid, title }),
-          },
-        );
+        const res = await diagramsApi.edit(runId, openMediaId, { mermaid, title });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           throw new Error(
@@ -1013,14 +976,7 @@ export function PresentationPane({
       const before = deck.slides;
       setSaveError(null);
       try {
-        const r = await fetch(
-          `/api/runs/${encodeURIComponent(runId)}/slides/structure?rebuild=0`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload),
-          },
-        );
+        const r = await slidesApi.updateStructure(runId, payload, false);
         const body = await r.json().catch(() => ({}));
         if (!r.ok) {
           throw new Error(

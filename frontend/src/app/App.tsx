@@ -9,6 +9,8 @@ import {
   useState,
 } from "react";
 import { useReducedMotion } from "framer-motion";
+import { dashboardApi, systemApi } from "../api/endpoints";
+import { FEATURES } from "../config/features";
 import { ArtifactRail } from "../ArtifactRail";
 import { ChatComposer } from "../ChatComposer";
 import { DashboardPickModal } from "../DashboardPickModal";
@@ -147,7 +149,7 @@ export default function App() {
     if (databaseBusy) return;
     setDatabaseBusy(true);
     try {
-      const res = await fetch("/api/database/health");
+      const res = await systemApi.databaseHealth();
       const body = (await res.json().catch(() => ({}))) as { ok?: boolean };
       if (res.ok && body.ok) {
         setDatabaseOn(true);
@@ -716,7 +718,7 @@ export default function App() {
       let mrt = known;
       if (!mrt) {
         try {
-          const listed = await fetch("/api/dashboard/dashboards");
+          const listed = await dashboardApi.list();
           const body = listed.ok ? await listed.json() : null;
           const rows = Array.isArray(body?.dashboards) ? body.dashboards : [];
           mrt = matchDashboardFile(card.shots, rows);
@@ -730,11 +732,7 @@ export default function App() {
         return;
       }
       try {
-        const res = await fetch("/api/dashboard/open", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mrt }),
-        });
+        const res = await dashboardApi.open(mrt);
         const opened = res.ok ? await res.json() : null;
         const viewer = typeof opened?.viewer === "string" ? opened.viewer : "";
         if (!viewer.includes("/open")) {
@@ -785,7 +783,12 @@ export default function App() {
       /\b(?:открой|покажи|загрузи|выбери|переключи|сбрось|обнови)\b[^.?!\n]{0,40}\b(?:дашборд|стимул|фильтр)/i.test(
         text,
       ) || /^(?:дашборд|стимул)\b/i.test(text);
-    if (!text || dashboardOpen || (hasAttachedSource && !explicitlyWantsDashboard)) {
+    if (
+      !FEATURES.enableBi ||
+      !text ||
+      dashboardOpen ||
+      (hasAttachedSource && !explicitlyWantsDashboard)
+    ) {
       void send();
       return;
     }
@@ -801,11 +804,7 @@ export default function App() {
     let body: unknown = null;
     let ok = false;
     try {
-      const res = await fetch("/api/dashboard/phrase", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
-      });
+      const res = await dashboardApi.phrase(text);
       body = await res.json().catch(() => null);
       ok = res.ok;
     } catch {
@@ -1160,14 +1159,17 @@ export default function App() {
                   showModes={msgs.length === 0 && !busy}
                   memoryLine={memoryLine}
                   showPackPresets={
+                    FEATURES.enablePresentations &&
                     msgs.length === 0 &&
                     !busy &&
                     workMode === "presentation"
                   }
                   showDeckStyleBtn={
+                    FEATURES.enablePresentations &&
                     !busy &&
                     workMode === "presentation"
                   }
+                  showPresentationToggle={FEATURES.enablePresentations}
                   deckStyle={deckStyle}
                   deckPacks={deckPacks}
                   deckApplyHint={deckApplyHint}
@@ -1205,7 +1207,9 @@ export default function App() {
                   onSend={() => void sendFromComposer()}
                   databaseOn={databaseOn}
                   databaseBusy={databaseBusy}
-                  onDatabaseToggle={() => void onDatabaseToggle()}
+                  onDatabaseToggle={
+                    FEATURES.enableDb ? () => void onDatabaseToggle() : undefined
+                  }
                   onIngestFiles={ingestFiles}
                   onRemovePhoto={(i) =>
                     setAttachPhotos((list) => list.filter((_, j) => j !== i))
@@ -1229,9 +1233,9 @@ export default function App() {
                     setChat(prompt);
                     chatRef.current?.focus();
                   }}
-                  onOpenDashboard={openFreshDashboard}
+                  onOpenDashboard={FEATURES.enableBi ? openFreshDashboard : undefined}
                 />
-                {dashboardOpen ? (
+                {FEATURES.enableBi && dashboardOpen ? (
                   <DashboardPickModal
                     onClose={closeDashboard}
                     onShot={onDashboardShot}

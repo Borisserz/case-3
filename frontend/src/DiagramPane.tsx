@@ -1,6 +1,7 @@
 /** Diagram body: Mermaid frame + visual editor + legend + download. */
 
 import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
+import { diagramsApi } from "./api/endpoints";
 import {
   DiagramFullscreen,
   type DiagramInfo,
@@ -146,7 +147,7 @@ export function DiagramPane({
           return;
         }
         const a = document.createElement("a");
-        a.href = `/api/runs/${encodeURIComponent(runId)}/diagrams/${encodeURIComponent(diagram.id)}/svg`;
+        a.href = diagramsApi.svgUrl(runId, diagram.id);
         a.download = slugDiagramFilename(diagram.title, diagram.id, "svg");
         a.rel = "noopener";
         document.body.appendChild(a);
@@ -180,14 +181,7 @@ export function DiagramPane({
         body.preferred_type = siblings[0].type;
         if (siblings[0].id) body.diagram_id = siblings[0].id;
       }
-      const res = await fetch(
-        `/api/runs/${encodeURIComponent(runId)}/diagrams/regenerate`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        },
-      );
+      const res = await diagramsApi.regenerate(runId, body);
       const data = await readApiJson(res);
       if (!res.ok) throw new Error(apiErrorText(data, res.statusText));
       const next = Array.isArray(data.diagrams) ? data.diagrams : [];
@@ -211,14 +205,7 @@ export function DiagramPane({
       setBusy(true);
       setErr(null);
       try {
-        const res = await fetch(
-          `/api/runs/${encodeURIComponent(runId)}/diagrams/${encodeURIComponent(diagram.id)}/edit`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ mermaid, title }),
-          },
-        );
+        const res = await diagramsApi.edit(runId, diagram.id, { mermaid, title });
         const data = await readApiJson(res);
         if (!res.ok) throw new Error(apiErrorText(data, res.statusText));
         const saved =

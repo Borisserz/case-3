@@ -1,5 +1,6 @@
 /** Which rail a chat edit should reopen. */
 
+import { runsApi, slidesApi } from "../api/endpoints";
 import { attachSlidesPayload } from "./attachSlidesPayload";
 import type { Msg, RunResult } from "./liberTypes";
 import { slidesJobInFlight } from "./runHelpers";
@@ -226,7 +227,7 @@ function paintReportResult(prev: RunResult, fresh: RunResult): RunResult {
 }
 
 async function readStatus(runId: string): Promise<RunResult | null> {
-  const res = await fetch(`/api/runs/${encodeURIComponent(runId)}/status`);
+  const res = await runsApi.status(runId);
   if (!res.ok) return null;
   return (await res.json()) as RunResult;
 }
@@ -256,9 +257,7 @@ export async function refreshRevisedArtifact(
       if (next) result = next;
     }
     try {
-      const slides = await fetch(
-        `/api/runs/${encodeURIComponent(plan.fetchId)}/slides`,
-      );
+      const slides = await slidesApi.get(plan.fetchId);
       if (slides.ok) result = attachSlidesPayload(result, await slides.json());
     } catch {
       /* status is enough to open the rail */

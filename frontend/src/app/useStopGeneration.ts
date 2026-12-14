@@ -1,6 +1,7 @@
 /** Stop → POST /cancel + poll until pipeline/slides settle. */
 
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
+import { runsApi } from "../api/endpoints";
 import type { Msg } from "../domain/liberTypes";
 import { stopPollSettled } from "../domain/stopRun";
 
@@ -43,20 +44,16 @@ export function useStopGeneration({
       );
     }
     void (async () => {
-      if (runId) {
+      if (runId && !runId.startsWith("mock_")) {
         try {
-          await fetch(`/api/runs/${encodeURIComponent(runId)}/cancel`, {
-            method: "POST",
-          });
+          await runsApi.cancel(runId);
         } catch {
           /* UI still finishes below */
         }
         const deadline = Date.now() + 20_000;
         while (Date.now() < deadline) {
           try {
-            const st = await fetch(
-              `/api/runs/${encodeURIComponent(runId)}/status`,
-            );
+            const st = await runsApi.status(runId);
             const body = await st.json().catch(() => ({}));
             const pipe = body.status as string | undefined;
             const slides = body.slides_status as string | undefined;

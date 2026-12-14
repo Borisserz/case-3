@@ -6,6 +6,8 @@ import react from "@vitejs/plugin-react";
 
 const dayjsEsm = fileURLToPath(new URL("./node_modules/dayjs/esm/", import.meta.url));
 const root = fileURLToPath(new URL(".", import.meta.url));
+const apiTarget = process.env.CASE3_API_URL || "http://127.0.0.1:8000";
+let warnedProxyDown = false;
 
 /**
  * pdf.js 4 ships `pdf.worker.min.mjs`. Alpine nginx often serves `.mjs` as
@@ -82,14 +84,14 @@ export default defineConfig({
     port: 5173,
     proxy: {
       "/api": {
-        // Local agent: old uvicorn on :8000 may be stuck; prefer :8001 when needed.
-        target: process.env.CASE3_API_URL || "http://127.0.0.1:8000",
+        target: apiTarget,
         changeOrigin: true,
         // Long SSE (/events) must not hit Node's default proxy idle timeout.
         timeout: 0,
         proxyTimeout: 0,
         configure: (proxy) => {
           proxy.on("proxyRes", (proxyRes, req) => {
+            warnedProxyDown = false;
             const url = String(req.url || "");
             if (!url.includes("/events") && !url.includes("/summary/stream")) {
               return;
@@ -114,6 +116,15 @@ export default defineConfig({
               (code === "ECONNRESET" || code === "EPIPE") &&
               url.includes("/events")
             ) {
+              return;
+            }
+            if (code === "ECONNREFUSED") {
+              if (!warnedProxyDown) {
+                warnedProxyDown = true;
+                console.warn(
+                  `[vite api proxy] Backend unreachable at ${apiTarget} (use VITE_MOCK_CHAT=1 for standalone mode)`,
+                );
+              }
               return;
             }
             console.warn(`[vite api proxy] ${code || err.message} ${url}`);

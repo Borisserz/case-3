@@ -1,11 +1,12 @@
 /** Stimulsoft viewer → one markdown per PNG and per table PDF. */
 
+import { FEATURES } from "../config/features";
 import { mergeSourcePack, sourcePackRejects } from "./sourcePack";
 import type { SourceDraft } from "./liberTypes";
 
 export const CAPTURE_MESSAGE = "liber-dashboard-capture";
 
-const DEFAULT_VIEWER = "http://127.0.0.1:8040/viewer";
+const DEFAULT_VIEWER = FEATURES.dashboardViewerUrl;
 
 export type CaptureFile = {
   name: string;
@@ -16,6 +17,7 @@ export type CaptureFile = {
 export function viewerFrameUrl(raw?: string | null): string {
   const trimmed = (raw || "").trim().replace(/\/+$/, "");
   const base = trimmed || DEFAULT_VIEWER.replace(/\/viewer$/, "");
+  if (!base) return "";
   if (/\/viewer$/i.test(base)) return base;
   return `${base}/viewer`;
 }

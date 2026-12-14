@@ -2,6 +2,7 @@
 
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { useCallback } from "react";
+import { runsApi, slidesApi } from "../api/endpoints";
 import { openRunEvents } from "../api/runEvents";
 import { openSummaryStream } from "../api/summaryStream";
 import { createStreamPacer } from "../domain/streamPacer";
@@ -80,10 +81,7 @@ async (botMsgId: string, runId: string) => {
     }),
   );
   try {
-    const res = await fetch(
-      `/api/runs/${encodeURIComponent(runId)}/resume`,
-      { method: "POST" },
-    );
+    const res = await runsApi.resume(runId);
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       throw new Error(
@@ -204,9 +202,7 @@ async (botMsgId: string, runId: string) => {
           );
         }
         await new Promise((r) => setTimeout(r, 400));
-        const st = await fetch(
-          `/api/runs/${encodeURIComponent(runId)}/status`,
-        );
+        const st = await runsApi.status(runId);
         const body = await st.json().catch(() => ({}));
         if (!st.ok) {
           throw new Error(
@@ -269,9 +265,7 @@ async (botMsgId: string, runId: string) => {
     }
     if (needsSlidesHydrate(result) || result.output_mode === "presentation") {
       try {
-        const sr = await fetch(
-          `/api/runs/${encodeURIComponent(runId)}/slides`,
-        );
+        const sr = await slidesApi.get(runId);
         if (sr.ok) {
           const sp = (await sr.json()) as SlidesPayload;
           result = attachSlidesPayload(result, sp);

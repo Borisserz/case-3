@@ -75,7 +75,8 @@ type Props = {
   onJumpToGenerating?: () => void;
   databaseOn: boolean;
   databaseBusy?: boolean;
-  onDatabaseToggle: () => void;
+  onDatabaseToggle?: () => void;
+  showPresentationToggle?: boolean;
 };
 
 export function ChatComposer({
@@ -119,6 +120,7 @@ export function ChatComposer({
   databaseOn,
   databaseBusy = false,
   onDatabaseToggle,
+  showPresentationToggle = true,
 }: Props) {
   const galleryRef = useRef<HTMLDivElement>(null);
   const presentationOn = workMode === "presentation";
@@ -300,28 +302,32 @@ export function ChatComposer({
                 BI система
               </button>
             ) : null}
-            <button
-              type="button"
-              className={`composer-data composer-data-deck${presentationOn ? " is-on" : ""}`}
-              disabled={busy}
-              title={presentationHint}
-              aria-pressed={presentationOn}
-              onClick={() => onWorkMode(presentationOn ? null : "presentation")}
-            >
-              <IconSlides size={15} />
-              Презентация
-            </button>
-            <button
-              type="button"
-              className={`composer-data composer-data-db${databaseOn ? " is-on" : ""}`}
-              disabled={busy || databaseBusy}
-              title="База данных"
-              aria-pressed={databaseOn}
-              onClick={onDatabaseToggle}
-            >
-              <IconDatabase size={15} />
-              База данных
-            </button>
+            {showPresentationToggle ? (
+              <button
+                type="button"
+                className={`composer-data composer-data-deck${presentationOn ? " is-on" : ""}`}
+                disabled={busy}
+                title={presentationHint}
+                aria-pressed={presentationOn}
+                onClick={() => onWorkMode(presentationOn ? null : "presentation")}
+              >
+                <IconSlides size={15} />
+                Презентация
+              </button>
+            ) : null}
+            {onDatabaseToggle ? (
+              <button
+                type="button"
+                className={`composer-data composer-data-db${databaseOn ? " is-on" : ""}`}
+                disabled={busy || databaseBusy}
+                title="База данных"
+                aria-pressed={databaseOn}
+                onClick={onDatabaseToggle}
+              >
+                <IconDatabase size={15} />
+                База данных
+              </button>
+            ) : null}
             {showDeckStyleBtn ? (
               <button
                 type="button"

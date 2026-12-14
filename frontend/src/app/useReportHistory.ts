@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
+import { historyApi, runsApi, slidesApi } from "../api/endpoints";
+import { FEATURES } from "../config/features";
 import {
   needsSlidesHydrate,
   type SlidesPayload,
@@ -42,9 +44,12 @@ import { chatToReopen, historyRailRun } from "../domain/reviseRefresh";
 import type { Msg, RunResult, SourceDraft } from "../domain/liberTypes";
 
 async function loadStoredRun(runId: string): Promise<RunResult | null> {
+  if (FEATURES.mockChat) {
+    return hydrateHistoryResult(loadHistoryPayload(runId), null);
+  }
   let remote: RunResult | null = null;
   try {
-    const res = await fetch(`/api/runs/${encodeURIComponent(runId)}/status`);
+    const res = await runsApi.status(runId);
     if (res.ok) remote = (await res.json()) as RunResult;
   } catch {
     return null;
@@ -53,7 +58,7 @@ async function loadStoredRun(runId: string): Promise<RunResult | null> {
   if (!row) return null;
   if (needsSlidesHydrate(row) || row.output_mode === "presentation") {
     try {
-      const sr = await fetch(`/api/runs/${encodeURIComponent(runId)}/slides`);
+      const sr = await slidesApi.get(runId);
       if (sr.ok) {
         row = hydrateHistoryResult(row, null, (await sr.json()) as SlidesPayload) || row;
       }
@@ -108,6 +113,10 @@ export function useReportHistory({
   // Same scan a full reload uses. The sidebar used to call this only on mount,
   // so a chat written to disk stayed invisible until the page was opened again.
   const refreshHistory = useCallback(async (mode: "reset" | "soft" = "soft") => {
+    if (FEATURES.mockChat) {
+      setHistoryHasMore(false);
+      return;
+    }
     const page = await fetchHistoryPage(0, HISTORY_PAGE_SIZE);
     if (!page) return;
     if (page.items.length > 0 || mode === "reset") {
@@ -180,6 +189,7 @@ export function useReportHistory({
 
   const persistServer = useCallback(
     (items: HistoryItem[], nextFolders: HistoryFolder[]) => {
+      if (FEATURES.mockChat) return;
       void syncServerHistory(items, nextFolders).then((result) => {
         if (!result.ok) showToast("История не сохранилась на сервере");
       });
@@ -221,13 +231,13 @@ export function useReportHistory({
       void (async () => {
         const stored = loadHistoryPayload(item.runId);
         let remote: RunResult | null = null;
-        try {
-          const res = await fetch(
-            `/api/runs/${encodeURIComponent(item.runId)}/status`,
-          );
-          if (res.ok) remote = (await res.json()) as RunResult;
-        } catch {
-          /* session copy is enough */
+        if (!FEATURES.mockChat) {
+          try {
+            const res = await runsApi.status(item.runId);
+            if (res.ok) remote = (await res.json()) as RunResult;
+          } catch {
+            /* session copy is enough */
+          }
         }
         let result = hydrateHistoryResult(stored, remote);
         if (!result) {
@@ -235,13 +245,12 @@ export function useReportHistory({
           return;
         }
         if (
-          needsSlidesHydrate(result) ||
-          result.output_mode === "presentation"
+          !FEATURES.mockChat &&
+          (needsSlidesHydrate(result) ||
+            result.output_mode === "presentation")
         ) {
           try {
-            const sr = await fetch(
-              `/api/runs/${encodeURIComponent(item.runId)}/slides`,
-            );
+            const sr = await slidesApi.get(item.runId);
             if (sr.ok) {
               const sp = (await sr.json()) as SlidesPayload;
               result = hydrateHistoryResult(stored, remote, sp) || result;
@@ -280,13 +289,13 @@ export function useReportHistory({
           documents?: { name?: string; text?: string }[];
           artifact_run_id?: string;
         } | null = null;
-        try {
-          const mr = await fetch(
-            `/api/runs/${encodeURIComponent(item.runId)}/memory`,
-          );
-          if (mr.ok) memory = await mr.json();
-        } catch {
-          memory = null;
+        if (!FEATURES.mockChat) {
+          try {
+            const mr = await runsApi.memory(item.runId);
+            if (mr.ok) memory = await mr.json();
+          } catch {
+            memory = null;
+          }
         }
         let shown = result;
         const railId = historyRailRun(result, memory?.artifact_run_id || "");
@@ -422,19 +431,17 @@ export function useReportHistory({
 
   const deleteChat = useCallback(
     async (runId: string) => {
-      try {
-        const res = await fetch("/api/history/hide", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ runId }),
-        });
-        if (!res.ok) {
+      if (!FEATURES.mockChat) {
+        try {
+          const res = await historyApi.hide(runId);
+          if (!res.ok) {
+            showToast("Чат не удалился");
+            return false;
+          }
+        } catch {
           showToast("Чат не удалился");
           return false;
         }
-      } catch {
-        showToast("Чат не удалился");
-        return false;
       }
       setHistory(removeHistory(runId));
       return true;

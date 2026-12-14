@@ -7,6 +7,7 @@ import {
   type DragEvent,
   type SetStateAction,
 } from "react";
+import { FEATURES } from "../config/features";
 import { LONG_TEXT_CHARS } from "../domain/liberConstants";
 import type { SourceDraft } from "../domain/liberTypes";
 import { ATTACHED_TOAST, SOURCE_LIMIT_TOAST, sourceCameFromScreen } from "../domain/sourceCopy";
@@ -93,7 +94,25 @@ export function useSourceIngest({
           revokeBlob();
           setPlaqueDismissed(false);
           setDeckApplyHint(null);
+          const isPlainText = /\.(txt|md)$/i.test(f.name) || f.type.startsWith("text/");
           void (async () => {
+            if (FEATURES.mockChat && isPlainText) {
+              try {
+                const text = await readTextFile(f);
+                applySourceDraft(
+                  {
+                    title: f.name,
+                    text,
+                    fileName: f.name,
+                    viewMode: "text",
+                  },
+                  ATTACHED_TOAST,
+                );
+              } catch {
+                showToast("Не удалось прочитать файл", 3200, "warn");
+              }
+              return;
+            }
             try {
               const out = await ingestOfficeSource(f);
               applySourceDraft(

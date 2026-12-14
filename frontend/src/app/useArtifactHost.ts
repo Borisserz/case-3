@@ -7,6 +7,7 @@ import {
   useState,
   type MutableRefObject,
 } from "react";
+import { sourceApi } from "../api/endpoints";
 import type {
   ActiveArtifact,
   ArtifactTab,
@@ -157,14 +158,10 @@ export function useArtifactHost({ msgs, activeRunIdRef }: Deps) {
       const viewMode = sourceRailView(draft.text, isDoc);
       const previewUrl =
         draft.previewUrl ||
-        (draft.ingestId
-          ? `/api/source/files/${encodeURIComponent(draft.ingestId)}/preview`
-          : null);
+        (draft.ingestId ? sourceApi.previewUrl(draft.ingestId) : null);
       const originalUrl =
         draft.originalUrl ||
-        (draft.ingestId
-          ? `/api/source/files/${encodeURIComponent(draft.ingestId)}/original`
-          : null);
+        (draft.ingestId ? sourceApi.originalUrl(draft.ingestId) : null);
       setActiveArtifact({
         kind: "source",
         tab: "source",

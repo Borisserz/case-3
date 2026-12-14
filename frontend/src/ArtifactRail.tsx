@@ -12,6 +12,7 @@ import {
   type RefObject,
 } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { slidesApi, sourceApi } from "./api/endpoints";
 import type { ChartEditRequest, PaletteInfo } from "./ChartEditSheet";
 import type { ImageEditRequest } from "./ImageEditModal";
 import type { TableEditRequest } from "./TableEditSheet";
@@ -280,14 +281,11 @@ export function ArtifactRail({
     }
     const runId = report?.runId;
     if (!runId) return;
-    const res = await fetch(
-      `/api/runs/${encodeURIComponent(runId)}/slides/rebuild`,
-      { method: "POST" },
-    );
+    const res = await slidesApi.rebuild(runId);
     if (!res.ok) return;
     for (let i = 0; i < 120; i++) {
       await new Promise((r) => setTimeout(r, 500));
-      const g = await fetch(`/api/runs/${encodeURIComponent(runId)}/slides`);
+      const g = await slidesApi.get(runId);
       const gBody = await g.json().catch(() => ({}));
       if (gBody.slides_status === "ok") {
         const pngs = (gBody.slide_pngs as string[]) || [];
@@ -1181,7 +1179,7 @@ export function ArtifactRail({
                       : reportSourceDoc
                         ? reportSourceDoc.previewUrl ||
                           (reportSourceDoc.ingestId
-                            ? `/api/source/files/${encodeURIComponent(reportSourceDoc.ingestId)}/preview`
+                            ? sourceApi.previewUrl(reportSourceDoc.ingestId)
                             : null)
                         : null
                   }
@@ -1191,7 +1189,7 @@ export function ArtifactRail({
                       : reportSourceDoc
                         ? reportSourceDoc.originalUrl ||
                           (reportSourceDoc.ingestId
-                            ? `/api/source/files/${encodeURIComponent(reportSourceDoc.ingestId)}/original`
+                            ? sourceApi.originalUrl(reportSourceDoc.ingestId)
                             : null)
                         : null
                   }

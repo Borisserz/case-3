@@ -1,11 +1,13 @@
 /** Shared Liber edit POST: JSON body → payload or Error with API detail. */
 
+import { apiFetch } from "../api/client";
+
 export async function postJsonEdit(
   url: string,
   body: unknown,
   fallbackError = "edit failed",
 ): Promise<Record<string, unknown>> {
-  const res = await fetch(url, {
+  const res = await apiFetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),

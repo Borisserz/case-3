@@ -3,6 +3,8 @@
  */
 
 import { attachSlidesPayload, type SlidesPayload } from "./attachSlidesPayload";
+import { historyApi } from "../api/endpoints";
+import { FEATURES } from "../config/features";
 import type { RunResult } from "./liberTypes";
 
 const KEY = "liber-report-history";
@@ -227,11 +229,9 @@ export async function fetchHistoryPage(
   offset = 0,
   limit = HISTORY_PAGE_SIZE,
 ): Promise<HistoryPage | null> {
+  if (FEATURES.mockChat) return null;
   try {
-    const res = await fetch(
-      `/api/history?offset=${Math.max(0, offset)}&limit=${Math.max(1, limit)}`,
-      { cache: "no-store" },
-    );
+    const res = await historyApi.list(Math.max(0, offset), Math.max(1, limit));
     if (!res.ok) return null;
     const data = (await res.json()) as {
       items?: HistoryItem[];
@@ -270,18 +270,15 @@ export async function syncServerHistory(
   items: HistoryItem[],
   folders: HistoryFolder[],
 ): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (FEATURES.mockChat) return { ok: true };
   try {
-    const res = await fetch("/api/history/sync", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        items: items.map((it) => ({
-          runId: it.runId,
-          pinned: it.pinned,
-          folderId: it.folderId,
-        })),
-        folders,
-      }),
+    const res = await historyApi.sync({
+      items: items.map((it) => ({
+        runId: it.runId,
+        pinned: it.pinned,
+        folderId: it.folderId,
+      })),
+      folders,
     });
     if (!res.ok) {
       return { ok: false, error: `HTTP ${res.status}` };

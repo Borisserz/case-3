@@ -7,8 +7,11 @@ import type {
   SetStateAction,
 } from "react";
 import { useCallback, useRef } from "react";
+import { runsApi, slidesApi } from "../api/endpoints";
 import { openRunEvents } from "../api/runEvents";
 import { openSummaryStream } from "../api/summaryStream";
+import { FEATURES } from "../config/features";
+import { runMockTurn } from "./runMockTurn";
 import { createStreamPacer } from "../domain/streamPacer";
 import {
   craftParentId,
@@ -325,6 +328,31 @@ async (override?: string, quiet?: { sourceText: string; outputMode: "chat"; titl
   setBusy(true);
   setStopping(false);
   setChatTitle(workMode ? provisionalSessionTitle(workMode) : null);
+
+  if (FEATURES.mockChat) {
+    if (!hidden) {
+      setChat("");
+      if (chatRef.current) chatRef.current.style.height = "44px";
+      setAttachPhotos([]);
+      setFile(null);
+      setSourceDraft(null);
+      setPlaqueDismissed(false);
+    }
+    await runMockTurn({
+      userBody,
+      workMode,
+      attachments,
+      photoCount: hidden ? 0 : attachPhotos.length,
+      pendingId,
+      cancelRequestedRef,
+      setMsgs,
+      setChatTitle,
+      rememberRun,
+      finishIdle,
+    });
+    return;
+  }
+
   const photosSnapshot = hidden ? [] : [...attachPhotos];
   const fd = buildRunFormData({
     file: fileForRun,
@@ -349,7 +377,7 @@ async (override?: string, quiet?: { sourceText: string; outputMode: "chat"; titl
   });
 
   try {
-    const res = await fetch("/api/run", { method: "POST", body: fd });
+    const res = await runsApi.start(fd);
     const data = (await res.json().catch(() => ({}))) as Record<
       string,
       unknown
@@ -490,9 +518,7 @@ async (override?: string, quiet?: { sourceText: string; outputMode: "chat"; titl
           runId,
           cancelRequestedRef.current,
           async (id) => {
-            await fetch(`/api/runs/${encodeURIComponent(id)}/cancel`, {
-              method: "POST",
-            });
+            await runsApi.cancel(id);
           },
         )
       ) {
@@ -655,9 +681,7 @@ async (override?: string, quiet?: { sourceText: string; outputMode: "chat"; titl
       };
 
       const fetchFinalStatus = async (): Promise<RunResult> => {
-        const st = await fetch(
-          `/api/runs/${encodeURIComponent(runId)}/status`,
-        );
+        const st = await runsApi.status(runId);
         const body = await st.json().catch(() => ({}));
         if (!st.ok) {
           throw new Error(
@@ -693,9 +717,7 @@ async (override?: string, quiet?: { sourceText: string; outputMode: "chat"; titl
           (result.slides_status === "ok" && !result.deck)
         ) {
           try {
-            const g = await fetch(
-              `/api/runs/${encodeURIComponent(runId)}/slides`,
-            );
+            const g = await slidesApi.get(runId);
             const gBody = await g.json().catch(() => ({}));
             if (g.ok) result = attachSlidesPayload(result, gBody);
           } catch {
@@ -724,9 +746,7 @@ async (override?: string, quiet?: { sourceText: string; outputMode: "chat"; titl
             cancelled = true;
             return null;
           }
-          const st = await fetch(
-            `/api/runs/${encodeURIComponent(runId)}/status`,
-          );
+          const st = await runsApi.status(runId);
           const body = await st.json().catch(() => ({}));
           if (st.status === 404) {
             soft404 += 1;
@@ -873,14 +893,7 @@ async (override?: string, quiet?: { sourceText: string; outputMode: "chat"; titl
                 !cancelRequestedRef.current
               ) {
                 slidesKicked = true;
-                void fetch(
-                  `/api/runs/${encodeURIComponent(runId)}/slides`,
-                  {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify(slidesAutoKickPayload(deckStyle)),
-                  },
-                ).catch(() => {
+                void slidesApi.create(runId, slidesAutoKickPayload(deckStyle)).catch(() => {
                   /* makePresentation path still runs if needed */
                 });
               }
@@ -983,7 +996,7 @@ async (override?: string, quiet?: { sourceText: string; outputMode: "chat"; titl
           // Poll status in parallel — stage truth; SSE still drives film/terminal.
           stageWatch = window.setInterval(() => {
             if (settled || cancelRequestedRef.current) return;
-            void fetch(`/api/runs/${encodeURIComponent(runId)}/status`)
+            void runsApi.status(runId)
               .then(async (st) => {
                 if (settled || !st.ok) return;
                 const body = (await st.json().catch(() => ({}))) as {

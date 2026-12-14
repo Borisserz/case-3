@@ -25,8 +25,8 @@ import {
 } from "./dashboardCapture.ts";
 
 describe("viewerFrameUrl", () => {
-  it("defaults to the local preview viewer", () => {
-    assert.equal(viewerFrameUrl(""), "http://127.0.0.1:8040/viewer");
+  it("returns empty string when neither viewer URL nor env override is set", () => {
+    assert.equal(viewerFrameUrl(""), "");
   });
 
   it("appends /viewer when only the origin is set", () => {

@@ -1,6 +1,8 @@
 /** Health + deck-theme bootstrap for Liber desk (out of App). */
 
 import { useEffect, type Dispatch, type SetStateAction } from "react";
+import { systemApi } from "../api/endpoints";
+import { FEATURES } from "../config/features";
 import type { Health } from "../domain/liberTypes";
 import type { DeckThemePackInfo } from "../deckStyle";
 
@@ -24,8 +26,20 @@ export function useDeskBootstrap({
   setDeckPacks,
 }: Deps) {
   useEffect(() => {
+    if (FEATURES.mockChat) {
+      setHealth({
+        ok: true,
+        docker_ok: true,
+        playwright_ok: true,
+        vision_configured: false,
+        kandinsky_configured: false,
+        docker_error: null,
+      });
+      return;
+    }
     let cancelled = false;
-    fetch("/api/health")
+    systemApi
+      .health()
       .then(async (r) => {
         if (!r.ok) throw new Error(`health ${r.status}`);
         return r.json();
@@ -74,8 +88,10 @@ export function useDeskBootstrap({
   ]);
 
   useEffect(() => {
+    if (FEATURES.mockChat) return;
     let cancelled = false;
-    fetch("/api/deck-themes")
+    systemApi
+      .deckThemes()
       .then(async (r) => {
         if (!r.ok) throw new Error(`deck-themes ${r.status}`);
         return r.json();

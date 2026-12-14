@@ -1,5 +1,6 @@
 /** Settings drop: dashboard PNG + table PDF → markdown. No report run. */
 
+import { apiUrl } from "../api/client";
 import { formatApiDetailError } from "./runHelpers";
 
 export type DashboardDrop = {
@@ -55,7 +56,7 @@ export async function parseDashboard(
   const body = new FormData();
   if (png) body.append("png", png, png.name);
   if (pdf) body.append("pdf", pdf, pdf.name);
-  const res = await fetchImpl("/api/dashboard/parse", {
+  const res = await fetchImpl(apiUrl("/api/dashboard/parse"), {
     method: "POST",
     body,
     signal,

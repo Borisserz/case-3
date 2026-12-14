@@ -1,5 +1,6 @@
 /** Born-digital office/PDF → silent extract + optional PDF preview URL. */
 
+import { apiUrl } from "../api/client";
 import { formatApiDetailError } from "./runHelpers";
 
 export const OFFICE_SOURCE_RE =
@@ -42,7 +43,7 @@ export async function ingestOfficeSource(
 ): Promise<OfficeIngestResponse> {
   const fd = new FormData();
   fd.append("file", file, file.name);
-  const res = await fetchImpl("/api/source/ingest", {
+  const res = await fetchImpl(apiUrl("/api/source/ingest"), {
     method: "POST",
     body: fd,
   });

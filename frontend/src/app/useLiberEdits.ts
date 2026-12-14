@@ -7,6 +7,7 @@ import {
   type MutableRefObject,
   type SetStateAction,
 } from "react";
+import { editsApi } from "../api/endpoints";
 import type { ChartEditRequest } from "../ChartEditSheet";
 import { useConfirm } from "../ConfirmModal";
 import {
@@ -161,12 +162,9 @@ export function useLiberEdits({
     if (undoBusyRef.current) return null;
     undoBusyRef.current = true;
     try {
-      const q =
-        opts?.rebuild === false ? "?rebuild=0" : "";
-      const res = await fetch(
-        `/api/runs/${encodeURIComponent(runId)}/${path}${q}`,
-        { method: "POST" },
-      );
+      const res = await editsApi.undoOrRedo(runId, path, {
+        rebuild: opts?.rebuild,
+      });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok) {
         throw new Error(
@@ -256,10 +254,7 @@ export function useLiberEdits({
 
   async function clearEditHistory(runId: string) {
     try {
-      await fetch(
-        `/api/runs/${encodeURIComponent(runId)}/edit-history/clear`,
-        { method: "POST" },
-      );
+      await editsApi.clearHistory(runId);
     } catch {
       /* ignore */
     }
@@ -459,13 +454,7 @@ export function useLiberEdits({
       const fd = new FormData();
       fd.append("file", file);
       if (caption) fd.append("caption", caption);
-      const res = await fetch(
-        `/api/runs/${encodeURIComponent(runId)}/figures/${encodeURIComponent(figureId)}/upload`,
-        {
-          method: "POST",
-          body: fd,
-        },
-      );
+      const res = await editsApi.figureUpload(runId, figureId, fd);
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok) {
         throw new Error(

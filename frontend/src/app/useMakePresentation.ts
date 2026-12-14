@@ -2,6 +2,7 @@
 
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { useCallback } from "react";
+import { runsApi, slidesApi } from "../api/endpoints";
 import { openRunEvents } from "../api/runEvents";
 import {
   craftParentId,
@@ -100,14 +101,7 @@ async (msgId: string, result: RunResult) => {
   try {
     // Windows path was POST /slides twice (SSE kick + makePresentation) → double LLM/scrub.
     if (kick) {
-      const res = await fetch(
-        `/api/runs/${encodeURIComponent(runId)}/slides`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(deckStyleToApiPayload(deckStyle)),
-        },
-      );
+      const res = await slidesApi.create(runId, deckStyleToApiPayload(deckStyle));
       const body = await res.json().catch(() => ({}));
       if (!res.ok && res.status !== 202) {
         throw new Error(
@@ -147,9 +141,7 @@ async (msgId: string, result: RunResult) => {
     };
 
     const finishSlidesFromStatus = async () => {
-      const st = await fetch(
-        `/api/runs/${encodeURIComponent(runId)}/status`,
-      );
+      const st = await runsApi.status(runId);
       const stBody = await st.json().catch(() => ({}));
       if (!st.ok) {
         throw new Error(
@@ -164,9 +156,7 @@ async (msgId: string, result: RunResult) => {
       // Prefer GET /slides (deck IR); status already carries twin PNG URLs.
       let payload = stBody as Record<string, unknown>;
       if (slidesStatus === "ok") {
-        const g = await fetch(
-          `/api/runs/${encodeURIComponent(runId)}/slides`,
-        );
+        const g = await slidesApi.get(runId);
         const gBody = await g.json().catch(() => ({}));
         if (g.ok) {
           payload = { ...stBody, ...gBody };
@@ -359,7 +349,7 @@ async (msgId: string, result: RunResult) => {
       });
       statusWatch = window.setInterval(() => {
         if (settled) return;
-        void fetch(`/api/runs/${encodeURIComponent(runId)}/status`)
+        void runsApi.status(runId)
           .then(async (st) => {
             if (settled || !st.ok) return;
             const body = (await st.json().catch(() => ({}))) as {
@@ -404,9 +394,7 @@ async (msgId: string, result: RunResult) => {
         }
         await new Promise((r) => setTimeout(r, 500));
         if (cancelRequestedRef.current) break;
-        const st = await fetch(
-          `/api/runs/${encodeURIComponent(runId)}/status`,
-        );
+        const st = await runsApi.status(runId);
         const stBody = await st.json().catch(() => ({}));
         if (!st.ok) {
           throw new Error(

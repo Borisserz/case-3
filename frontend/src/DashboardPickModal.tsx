@@ -1,6 +1,7 @@
 /** Full-screen Stimulsoft preview. «В данные» in the viewer attaches markdown. */
 
 import { useEffect, useId, useRef, useState } from "react";
+import { dashboardApi } from "./api/endpoints";
 import { parseDashboard } from "./domain/dashboardParse";
 import {
   captureOriginOk,
@@ -16,7 +17,7 @@ type Doc = { name: string; markdown: string; warnings?: string[] };
 type Dash = { name: string; title: string; preview?: string };
 
 function previewUrl(name: string): string {
-  return `/api/dashboard/preview?mrt=${encodeURIComponent(name)}`;
+  return dashboardApi.previewUrl(name);
 }
 
 type Props = {
@@ -105,7 +106,8 @@ export function DashboardPickModal({
     if (openedUrl) return;
     let cancelled = false;
     setError("");
-    void fetch("/api/dashboard/dashboards")
+    void dashboardApi
+      .list()
       .then(async (res) => {
         const body: { dashboards?: Dash[]; detail?: string } | null = await res
           .json()
@@ -148,11 +150,7 @@ export function DashboardPickModal({
     setOpening(name);
     setError("");
     try {
-      const res = await fetch("/api/dashboard/open", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mrt: name }),
-      });
+      const res = await dashboardApi.open(name);
       const body: { viewer?: string; detail?: string } | null = await res
         .json()
         .catch(() => null);
@@ -181,11 +179,9 @@ export function DashboardPickModal({
       } catch {
         activeMrt = "";
       }
-      const res = await fetch("/api/dashboard/service-capture", {
-        method: "POST",
-        headers: activeMrt ? { "Content-Type": "application/json" } : undefined,
-        body: activeMrt ? JSON.stringify({ mrt: activeMrt }) : undefined,
-      });
+      const res = await dashboardApi.serviceCapture(
+        activeMrt ? { mrt: activeMrt } : undefined,
+      );
       const body: unknown = await res.json().catch(() => null);
       if (!res.ok) {
         const detail =

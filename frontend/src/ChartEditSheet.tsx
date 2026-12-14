@@ -1,6 +1,7 @@
 /** Liber desk: tune one chart — type chips, palette, notes. Preview swaps the figure above (G9). */
 
 import { useEffect, useRef, useState } from "react";
+import { editsApi } from "./api/endpoints";
 import { useConfirm } from "./ConfirmModal";
 import {
   chartTypeAllowsEdit,
@@ -151,18 +152,11 @@ export function ChartEditSheet({
     const timer = window.setTimeout(() => {
       void (async () => {
         try {
-          const r = await fetch(
-            `/api/runs/${encodeURIComponent(runId)}/charts/${encodeURIComponent(figureId)}/preview`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                palette,
-                chart_type: chartType,
-                style: styleLocked ? "" : styleNotes.trim(),
-              }),
-            },
-          );
+          const r = await editsApi.chartPreview(runId, figureId, {
+            palette,
+            chart_type: chartType,
+            style: styleLocked ? "" : styleNotes.trim(),
+          });
           if (seq !== previewSeq.current) return;
           if (!r.ok) {
             const detail = await r.text();
@@ -199,14 +193,10 @@ export function ChartEditSheet({
     let warning = typeWarning;
     if (dirtyType && runId && figureId) {
       try {
-        const r = await fetch(
-          `/api/runs/${encodeURIComponent(runId)}/charts/${encodeURIComponent(figureId)}/preview`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ palette, chart_type: chartType }),
-          },
-        );
+        const r = await editsApi.chartPreview(runId, figureId, {
+          palette,
+          chart_type: chartType,
+        });
         if (r.ok) {
           const data = (await r.json()) as { type_warning?: string };
           warning = typeof data.type_warning === "string" ? data.type_warning : "";

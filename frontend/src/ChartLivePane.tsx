@@ -1,6 +1,7 @@
 /** G12: fetch chart HTML and render live Chart.js with hover (PNG/PDF remain print truth). */
 
 import { useEffect, useState } from "react";
+import { editsApi } from "./api/endpoints";
 import { LiveChart } from "./LiveChart";
 
 type Props = {
@@ -49,9 +50,7 @@ export function ChartLivePane({
     setErr(null);
     void (async () => {
       try {
-        const r = await fetch(
-          `/api/runs/${encodeURIComponent(runId)}/charts/${encodeURIComponent(chartId)}`,
-        );
+        const r = await editsApi.chartGet(runId, chartId);
         if (!r.ok) throw new Error(`chart ${r.status}`);
         const data = (await r.json()) as { html?: string; type?: string };
         if (cancelled) return;

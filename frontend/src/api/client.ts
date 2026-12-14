@@ -1,0 +1,52 @@
+/** Centralized HTTP client with base URL + X-Workspace-Id header. */
+
+import { getOrCreateWorkspaceId } from "../app/workspaceId";
+import { FEATURES } from "../config/features";
+
+export class ApiError extends Error {
+  status: number;
+  detail: string;
+  payload: unknown;
+
+  constructor(status: number, detail: string, payload?: unknown) {
+    super(detail || `HTTP ${status}`);
+    this.name = "ApiError";
+    this.status = status;
+    this.detail = detail || `HTTP ${status}`;
+    this.payload = payload;
+  }
+}
+
+export function apiUrl(path: string): string {
+  if (!path) return FEATURES.apiBaseUrl || "/";
+  if (/^https?:\/\//i.test(path)) return path;
+  const normalized = path.startsWith("/") ? path : `/${path}`;
+  return FEATURES.apiBaseUrl ? `${FEATURES.apiBaseUrl}${normalized}` : normalized;
+}
+
+export async function apiFetch(
+  path: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  const headers = new Headers(init.headers);
+  if (!headers.has("X-Workspace-Id")) {
+    headers.set("X-Workspace-Id", getOrCreateWorkspaceId());
+  }
+  return fetch(apiUrl(path), { ...init, headers });
+}
+
+export async function apiJson<T = unknown>(
+  path: string,
+  init: RequestInit = {},
+): Promise<T> {
+  const res = await apiFetch(path, init);
+  const payload = await res.json().catch(() => null);
+  if (!res.ok) {
+    const detail =
+      payload && typeof payload === "object" && "detail" in payload
+        ? String((payload as { detail?: unknown }).detail || res.statusText)
+        : res.statusText || `HTTP ${res.status}`;
+    throw new ApiError(res.status, detail, payload);
+  }
+  return payload as T;
+}
