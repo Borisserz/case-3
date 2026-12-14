@@ -8,8 +8,10 @@
     "dev:api": "VITE_MOCK_CHAT=0 vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "test": "node scripts/run-tests.mjs",
-    "test:helpers": "npm run test"
+    "test": "npm run test:unit && npm run test:ui",
+    "test:unit": "node scripts/run-tests.mjs",
+    "test:ui": "vitest run",
+    "test:helpers": "npm run test:unit"
   },
   "dependencies": {
     "@xyflow/react": "^12.12.0",
@@ -23,12 +25,17 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
     "@types/dompurify": "^3.0.5",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "jsdom": "^29.1.1",
     "tsx": "^4.23.15",
     "typescript": "~5.7.2",
-    "vite": "^6.0.0"
+    "vite": "^6.0.0",
+    "vitest": "^5.1.2"
   }
 }

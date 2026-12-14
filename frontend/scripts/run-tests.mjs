@@ -8,7 +8,11 @@ function collectTests(dir) {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
       out.push(...collectTests(full));
-    } else if (entry.isFile() && /\.test\.tsx?$/.test(entry.name)) {
+    } else if (
+      entry.isFile() &&
+      /\.test\.tsx?$/.test(entry.name) &&
+      !/\.ui\.test\.tsx$/.test(entry.name)
+    ) {
       out.push(full);
     }
   }

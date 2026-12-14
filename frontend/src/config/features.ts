@@ -2,12 +2,14 @@
 
 function readEnv(): Record<string, string | undefined> {
   const metaEnv = (import.meta as { env?: Record<string, string | undefined> }).env;
-  if (metaEnv && typeof metaEnv === "object") return metaEnv;
   const proc = (
     globalThis as { process?: { env?: Record<string, string | undefined> } }
   ).process;
-  if (proc?.env) return proc.env;
-  return {};
+  const procEnv = proc?.env;
+  return {
+    ...(metaEnv && typeof metaEnv === "object" ? metaEnv : {}),
+    ...(procEnv && typeof procEnv === "object" ? procEnv : {}),
+  };
 }
 
 function flagOn(raw: string | undefined, defaultValue = false): boolean {

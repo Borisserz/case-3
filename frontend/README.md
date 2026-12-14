@@ -9,7 +9,9 @@ React 19 + TypeScript + Vite SPA.
 | `npm run dev` | Запуск в standalone-режиме (`VITE_MOCK_CHAT=1`, бэкенд не нужен) |
 | `npm run dev:api` | Запуск с проксированием `/api` на реальный бэкенд (`VITE_MOCK_CHAT=0`) |
 | `npm run build` | Проверка типов `tsc -b` + production-сборка `vite build` |
-| `npm test` | Автоматический прогон всех `src/**/*.test.ts(x)` через `tsx --test` |
+| `npm test` | Полный прогон `test:unit` + `test:ui` |
+| `npm run test:unit` | Unit-тесты доменной логики (`src/**/*.test.ts(x)` без `*.ui.test.tsx`) через `tsx --test` |
+| `npm run test:ui` | Компонентные React UI-тесты (`src/**/*.ui.test.tsx`) через `vitest run` + Testing Library (`jsdom`) |
 | `npm run preview` | Предпросмотр собранного `dist/` |
 
 ## Переменные окружения (`src/config/features.ts`)
@@ -28,15 +30,22 @@ React 19 + TypeScript + Vite SPA.
 
 ## Архитектура `src/`
 
+- `src/main.tsx` — входная точка, монтирующая `ErrorBoundary` и `App` и импортирующая глобальные стили (`src/styles/`).
 - `src/config/features.ts` — единая точка чтения env-флагов.
 - `src/api/` — централизованный HTTP/SSE-слой:
   - `client.ts` (`apiUrl`, `apiFetch` с `X-Workspace-Id`, `apiJson`, `ApiError`)
   - `sse.ts` (`openSseStream` на базе `fetch` + `ReadableStream`, передаёт заголовки в отличие от `EventSource`)
   - `endpoints.ts` (`systemApi`, `historyApi`, `runsApi`, `editsApi`, `slidesApi`, `diagramsApi`, `sourceApi`, `dashboardApi`)
   - `runEvents.ts`, `summaryStream.ts`, `mockChat.ts`
-- `src/lib/sanitizeHtml.ts` — санитизация HTML через DOMPurify перед вставкой в DOM.
-- `src/components/ErrorBoundary.tsx` — корневой перехватчик ошибок рендера.
-- `src/app/` — оркестрация рабочего стола (`App.tsx`, `ArtifactRailContainer.tsx`, `useLiberRun.ts`, `runStreamWatchers.ts`, `runMockTurn.ts`, `useReportHistory.ts`, `useDashboardSession.ts`, `useSourceModal.ts`, `useDatabaseToggle.ts`, `useWindowDropWatchdog.ts`).
-- `src/presentation/` — мутации и хелперы презентаций (`useDeckMutations.ts`, `deckCanvasHelpers.tsx`).
+- `src/app/` — оркестрация рабочего стола (`App.tsx`, `useLiberRun.ts`, `runReviseTurn.ts`, `runLiveEvents.ts`, `runStreamWatchers.ts`, `runMockTurn.ts`, `ArtifactRailContainer.tsx`, `useReportHistory.ts`, `useDashboardSession.ts`, `useSourceModal.ts`, `useDatabaseToggle.ts`, `useWindowDropWatchdog.ts`).
+- `src/features/` — UI-модули по доменам:
+  - `chat/` (`ChatComposer`, `ChatMessages`, `Sidebar`, `ThinkingFold`, `PipelineFlow`, `lightMd`, …)
+  - `report/` (`ArtifactRail`, `ArtifactRailHeader`, `ArtifactMediaBody`, `ReportBody`, `ReportTableBlock`, `ReportFigureBlock`, `LiveChart`, `PdfViewerModal`, …)
+  - `diagram/` (`DiagramEditor`, `DiagramFullscreen`, `MermaidView`, `diagramIr`, `diagramLayout`, …)
+  - `presentation/` (`PresentationPane`, `PresentationHeader`, `PresentationMediaSheets`, `usePresentationHotkeys`, `DeckCanvas`, `DeckSlideParts`, `DeckSlideLayouts`, `useDeckMutations`, …)
+  - `dashboard/` (`DashboardChatCard`, `DashboardPickModal`, `DashboardReadModal`)
+- `src/shared/` — переиспользуемые UI-примитивы и утилиты (`ErrorBoundary` + CSS Modules `ErrorBoundary.module.css`, `ConfirmModal`, `SettingsModal`, `HelpModal`, `ReleaseSheet`, `useFocusTrap`, `icons`). Новые компоненты оформляются через `*.module.css`.
 - `src/domain/` — чистая доменная логика и unit-тесты (без React/DOM).
-- `src/styles/` — модульные CSS-файлы и токены (`tokens.css`).
+- `src/lib/` — общие хелперы (`sanitizeHtml.ts` на базе DOMPurify, `csvExport.ts`).
+- `src/test/` — setup для Vitest UI-тестов (`setupUiTests.ts`, `vitest.config.ts`).
+- `src/styles/` — глобальные токены (`tokens.css`) и базовые стилевые слои.

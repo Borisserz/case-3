@@ -24,4 +24,4 @@ cd frontend
 CASE3_API_URL=http://127.0.0.1:8000 npm run dev:api
 ```
 
-Подробнее по флагам, скриптам и карте модулей — в [`frontend/README.md`](frontend/README.md).
+Подробное описание флагов, feature-sliced архитектуры `src/`, тестов (`npm test`) и модулей — в [`frontend/README.md`](frontend/README.md).
