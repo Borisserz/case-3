@@ -12,22 +12,25 @@ const root = fileURLToPath(new URL(".", import.meta.url));
  * `application/octet-stream` → browser refuses the module worker →
  * «Превью PDF недоступно». Copy as `.js` into public/ so MIME is always JS.
  */
-function pdfWorkerAsJs(): Plugin {
-  const src = resolve(root, "node_modules/pdfjs-dist/build/pdf.worker.min.mjs");
-  const dest = resolve(root, "public/pdf.worker.min.js");
+function vendorAssetsCopy(): Plugin {
+  const pdfSrc = resolve(root, "node_modules/pdfjs-dist/build/pdf.worker.min.mjs");
+  const pdfDest = resolve(root, "public/pdf.worker.min.js");
+  const chartSrc = resolve(root, "node_modules/chart.js/dist/chart.umd.min.js");
+  const chartDest = resolve(root, "public/vendor/chart.umd.min.js");
   const copy = () => {
-    mkdirSync(resolve(root, "public"), { recursive: true });
-    copyFileSync(src, dest);
+    mkdirSync(resolve(root, "public/vendor"), { recursive: true });
+    copyFileSync(pdfSrc, pdfDest);
+    copyFileSync(chartSrc, chartDest);
   };
   return {
-    name: "case3-pdf-worker-as-js",
+    name: "case3-vendor-assets-copy",
     buildStart: copy,
     configureServer: copy,
   };
 }
 
 export default defineConfig({
-  plugins: [react(), pdfWorkerAsJs()],
+  plugins: [react(), vendorAssetsCopy()],
   build: {
     rollupOptions: {
       input: {

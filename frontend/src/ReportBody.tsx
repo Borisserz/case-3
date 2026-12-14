@@ -30,6 +30,7 @@ import { isBlockHiddenByCollapse } from "./reportSections";
 import { bustFromUrl, colIsNumeric } from "./reportTableNumeric";
 import type { PreviewBlock } from "./domain/reportPreview";
 import { renderKatexInHtml } from "./domain/renderMath";
+import { sanitizeHtml } from "./lib/sanitizeHtml";
 import { MermaidView } from "./MermaidView";
 import { useConfirm } from "./ConfirmModal";
 import type { DiagramInfo } from "./DiagramFullscreen";
@@ -489,7 +490,9 @@ export function ReportBody({
                               }
                             : undefined
                         }
-                        dangerouslySetInnerHTML={{ __html: renderKatexInHtml(b.html) }}
+                        dangerouslySetInnerHTML={{
+                          __html: sanitizeHtml(renderKatexInHtml(b.html)),
+                        }}
                       />
                     ) : (
                       <p
@@ -686,7 +689,9 @@ export function ReportBody({
                   it.html ? (
                     <li
                       key={j}
-                      dangerouslySetInnerHTML={{ __html: renderKatexInHtml(it.html) }}
+                      dangerouslySetInnerHTML={{
+                        __html: sanitizeHtml(renderKatexInHtml(it.html)),
+                      }}
                     />
                   ) : (
                     <li key={j}>{it.text}</li>

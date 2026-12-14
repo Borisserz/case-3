@@ -8,6 +8,7 @@ import {
   sourceModalEyebrow,
 } from "./domain/sourceRead";
 import { renderLightMd } from "./lightMd";
+import { sanitizeHtml } from "./lib/sanitizeHtml";
 import { useFocusTrap } from "./useFocusTrap";
 
 type Props = {
@@ -241,7 +242,7 @@ export const SourceReadModal = memo(function SourceReadModal({
           ) : activeDoc.text?.trim() ? (
             <div
               className="msg-body msg-md source-read-md"
-              dangerouslySetInnerHTML={{ __html: html }}
+              dangerouslySetInnerHTML={{ __html: sanitizeHtml(html) }}
             />
           ) : (
             <p className="stimul-read-text">В документе нет текста для предпросмотра.</p>

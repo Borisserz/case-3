@@ -1,6 +1,7 @@
 /** Safe-ish markdown → HTML (escape first). Shared by Source + chat summary. */
 
 import { memo } from "react";
+import { sanitizeHtml } from "./lib/sanitizeHtml";
 
 export function escapeHtml(s: string): string {
   return s
@@ -253,7 +254,7 @@ const MdBlock = memo(function MdBlock({ html }: { html: string }) {
   return (
     <div
       className="msg-md-block"
-      dangerouslySetInnerHTML={{ __html: html }}
+      dangerouslySetInnerHTML={{ __html: sanitizeHtml(html) }}
     />
   );
 });

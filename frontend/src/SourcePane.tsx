@@ -16,6 +16,7 @@ import {
   type SourceViewMode,
 } from "./domain/sourceDraftEdit";
 import { renderLightMd } from "./lightMd";
+import { sanitizeHtml } from "./lib/sanitizeHtml";
 import { SourceDocFullscreen } from "./SourceDocFullscreen";
 
 const PdfFirstPage = lazy(() =>
@@ -267,7 +268,7 @@ export function SourcePane({
                 }
               : undefined
           }
-          dangerouslySetInnerHTML={{ __html: html }}
+          dangerouslySetInnerHTML={{ __html: sanitizeHtml(html) }}
         />
       ) : (
         <pre

@@ -10,7 +10,6 @@ import {
 } from "react";
 import { useReducedMotion } from "framer-motion";
 import { ArtifactRail } from "../ArtifactRail";
-import { ConfirmProvider } from "../ConfirmModal";
 import { ChatComposer } from "../ChatComposer";
 import { DashboardPickModal } from "../DashboardPickModal";
 import { DashboardReadModal } from "../DashboardReadModal";
@@ -986,9 +985,8 @@ export default function App() {
   const reportSourceAttachment = reportSourceDocs[0] ?? null;
 
   return (
-    <ConfirmProvider>
-      <div
-        className={`app chat-app${drag ? " is-drag" : ""}${railLayout && !narrowRail ? " has-rail" : ""}`}
+    <div
+      className={`app chat-app${drag ? " is-drag" : ""}${railLayout && !narrowRail ? " has-rail" : ""}`}
       onDragOver={(e) => {
         if (e.target instanceof Element && e.target.closest(".stimul-modal")) {
           return;
@@ -1674,6 +1672,5 @@ export default function App() {
         }
       />
     </div>
-  </ConfirmProvider>
   );
 }

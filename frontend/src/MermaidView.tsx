@@ -82,7 +82,7 @@ async function loadMermaid(): Promise<Mermaid> {
   if (!mermaidReady) {
     mermaid.initialize({
       startOnLoad: false,
-      securityLevel: "loose",
+      securityLevel: "strict",
       theme: "base",
       // Match Liber visual editor: soft curves, not sharp orthogonal edges.
       flowchart: {
@@ -247,7 +247,7 @@ export function MermaidView({
             const m = await loadMermaid();
             m.initialize({
               startOnLoad: false,
-              securityLevel: "loose",
+              securityLevel: "strict",
               theme: "base",
               flowchart: {
                 curve: attempt === 0 ? "cardinal" : "linear",

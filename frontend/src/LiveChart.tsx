@@ -1,17 +1,17 @@
-/** Live Chart.js — crisp hover preview (G12) + sheet (G9). PDF remains print truth.
-
- * Root cause of blur/stretch (2026-10-21):
- * 1) Print fragments use fixed canvas + responsive:false; CSS upscale → soft.
- * 2) iframe srcDoc + fractional CSS width + translateZ layer → whole frame soft
- *    (even HTML "45%" looked blurry vs parent page text).
- * Fix: mount Chart.js inline in the parent document (same DPR, no iframe layer),
- * aspect box + ResizeObserver + devicePixelRatio, never CSS-stretch the bitmap.
+/**
+ * Live Chart.js component:
+ * - Structured `config` renders directly onto a native <canvas> using bundled `chart.js/auto`.
+ * - Legacy `html` fragments render inside a strict `sandbox="allow-scripts"` iframe (opaque origin,
+ *   no `allow-same-origin`, strict CSP) with bundled `chart.umd.min.js` — never executing scripts
+ *   in the parent document.
  */
 
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import DOMPurify from "dompurify";
 
 type Props = {
-  html: string;
+  html?: string;
+  config?: Record<string, unknown> | null;
   title?: string;
   className?: string;
   showBadge?: boolean;
@@ -31,21 +31,22 @@ type ChartStatic = {
     interaction: Record<string, unknown>;
     scale: Record<string, unknown>;
   };
-  getChart?: (c: HTMLCanvasElement) => { resize: () => void; update: (m?: string) => void; destroy: () => void } | undefined;
+  getChart?: (
+    c: HTMLCanvasElement,
+  ) => { resize: () => void; update: (m?: string) => void; destroy: () => void } | undefined;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  new (ctx: HTMLCanvasElement, cfg: any): unknown;
+  new (ctx: HTMLCanvasElement, cfg: any): { destroy: () => void };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   [k: string]: any;
 };
 
-declare global {
-  interface Window {
-    Chart?: ChartStatic;
-    __LIBER_CHART_LIVE_PATCHED__?: boolean;
-  }
-}
-
 const LIVE_CSS = `
+html, body {
+  margin: 0;
+  padding: 0;
+  background: #fff;
+  overflow: hidden;
+}
 .live-chart-mount {
   width: 100%;
   margin: 0 auto;
@@ -60,7 +61,6 @@ const LIVE_CSS = `
   --chart-accent: #4F6B14;
   --chart-muted: #6A7160;
   background: #fff;
-  /* Tooltips must not be clipped by parent overflow. */
   overflow: visible;
 }
 .live-chart-mount .liber-live-box {
@@ -73,7 +73,6 @@ const LIVE_CSS = `
 }
 .live-chart-mount .liber-live-box.is-hbar { aspect-ratio: 11 / 4.2; }
 .live-chart-mount .liber-live-box.is-donut { aspect-ratio: 1 / 1; max-width: min(100%, 360px); }
-/* Parent box owns the size; Chart.js sets buffer — keep CSS box = layout box. */
 .live-chart-mount .liber-live-box canvas {
   display: block;
   width: 100% !important;
@@ -107,7 +106,6 @@ const LIVE_CSS = `
   aspect-ratio: 1 / 1;
   max-width: 280px;
   margin: 0;
-  /* Canvas stays in-flow — absolute+inset stretched the bitmap and inverted hit-tests. */
 }
 .live-chart-mount .donut-viz > canvas {
   display: block;
@@ -185,7 +183,6 @@ const LIVE_CSS = `
 }
 `;
 
-/** Retina: prefer 3× backing store (crisper than bare dpr=2 soft upscale). */
 function liveDpr(): number {
   const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
   if (dpr >= 2) return 3;
@@ -199,7 +196,15 @@ export function wrapChartScriptIife(code: string): string {
   return `(() => {\n${body}\n})();`;
 }
 
-function prepareLiveFragment(fragment: string, uid: string): string {
+function escapeScriptClose(js: string): string {
+  return js.replace(/<\/script/gi, "<\\/script");
+}
+
+function splitMarkupAndScripts(fragment: string, uid: string): {
+  markup: string;
+  styles: string;
+  scripts: string[];
+} {
   const low = (fragment || "").toLowerCase();
   let kind: "hbar" | "donut" | "plain" = "plain";
   if (low.includes("indexaxis")) kind = "hbar";
@@ -217,19 +222,25 @@ function prepareLiveFragment(fragment: string, uid: string): string {
         ? "liber-live-box is-donut"
         : "liber-live-box";
 
-  // Print fragments style `#mount { --chart-* }`; inline host is `.live-chart-mount`.
   let out = (fragment || "").replace(/#mount\b/g, ".live-chart-mount");
 
-  // Print donuts often ship BOTH HTML .donut-center AND a canvas centerText plugin →
-  // double soft labels. Keep crisp DOM center; drop the canvas plugin.
   if (kind === "donut" && /donut-center/i.test(out)) {
     out = out.replace(/const\s+centerText\s*=\s*\{[\s\S]*?\};/g, "");
-    // Keep surrounding commas intact → avoid `{type:'doughnut'data:` syntax break
     out = out.replace(/,?\s*plugins\s*:\s*\[\s*centerText\s*\]/gi, "");
   }
 
-  // Unique canvas ids — fragments all use c1/c2; multiple LiveCharts on one page
-  // would otherwise all bind to the first getElementById('c1').
+  const styles: string[] = [];
+  out = out.replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gi, (_m, css: string) => {
+    if (css.trim()) styles.push(css);
+    return "";
+  });
+
+  const scripts: string[] = [];
+  out = out.replace(/<script\b[^>]*>([\s\S]*?)<\/script>/gi, (_m, code: string) => {
+    if (code.trim()) scripts.push(code);
+    return "";
+  });
+
   const idMap = new Map<string, string>();
   let canvasN = 0;
   out = out.replace(
@@ -245,61 +256,47 @@ function prepareLiveFragment(fragment: string, uid: string): string {
         .replace(/\sheight\s*=\s*(['"]?)[^'"\s>]*\1/gi, "")
         .replace(/\sstyle\s*=\s*(['"])[\s\S]*?\1/gi, "");
       a = ` id="${newId}"${a}`;
-      // Donut: .donut-viz is already the aspect box — wrapping in another
-      // absolute .liber-live-box often left Chart at default 300×150.
       if (kind === "donut") {
         return `<canvas${a}>${inner}</canvas>`;
       }
       return `<div class="${boxClass}"><canvas${a}>${inner}</canvas></div>`;
     },
   );
-  for (const [oldId, newId] of idMap) {
-    out = out.split(`getElementById('${oldId}')`).join(`getElementById('${newId}')`);
-    out = out.split(`getElementById("${oldId}")`).join(`getElementById("${newId}")`);
-  }
-  return out;
-}
 
-let chartLoadPromise: Promise<ChartStatic> | null = null;
-
-function ensureChartJs(): Promise<ChartStatic> {
-  if (typeof window !== "undefined" && window.Chart) {
-    return Promise.resolve(window.Chart);
-  }
-  if (chartLoadPromise) return chartLoadPromise;
-  chartLoadPromise = new Promise((resolve, reject) => {
-    const existing = document.querySelector(
-      'script[data-liber-chart="1"]',
-    ) as HTMLScriptElement | null;
-    if (existing) {
-      existing.addEventListener("load", () => {
-        if (window.Chart) resolve(window.Chart);
-        else reject(new Error("Chart.js load failed"));
-      });
-      existing.addEventListener("error", () => reject(new Error("Chart.js script error")));
-      return;
+  const wrappedScripts = scripts.map((raw) => {
+    let body = raw;
+    for (const [oldId, newId] of idMap) {
+      body = body.split(`getElementById('${oldId}')`).join(`getElementById('${newId}')`);
+      body = body.split(`getElementById("${oldId}")`).join(`getElementById("${newId}")`);
     }
-    const s = document.createElement("script");
-    s.src = "/vendor/chart.umd.min.js";
-    s.async = true;
-    s.dataset.liberChart = "1";
-    s.onload = () => {
-      if (window.Chart) resolve(window.Chart);
-      else reject(new Error("Chart.js missing after load"));
-    };
-    s.onerror = () => reject(new Error("Chart.js network error"));
-    document.head.appendChild(s);
+    return wrapChartScriptIife(body);
   });
-  return chartLoadPromise;
+
+  const safeMarkup =
+    typeof window !== "undefined" && DOMPurify.isSupported
+      ? DOMPurify.sanitize(out, {
+          ADD_TAGS: ["canvas"],
+          ADD_ATTR: ["id", "class", "style", "aria-label", "role"],
+          FORBID_TAGS: ["script", "iframe", "object", "embed", "form", "link", "meta", "base"],
+        })
+      : out;
+
+  return {
+    markup: safeMarkup,
+    styles: styles.join("\n").replace(/<\/style/gi, ""),
+    scripts: wrappedScripts,
+  };
 }
 
-function patchChartForLive(Chart: ChartStatic): void {
-  if (window.__LIBER_CHART_LIVE_PATCHED__) {
-    Chart.defaults.devicePixelRatio = liveDpr();
-    return;
+const CHART_PATCH_BOOTSTRAP = `
+(function () {
+  var Chart = window.Chart;
+  if (!Chart) return;
+  function liveDpr() {
+    var dpr = window.devicePixelRatio || 1;
+    return dpr >= 2 ? 3 : Math.max(2, Math.ceil(dpr));
   }
-  const dpr = liveDpr();
-  Chart.defaults.devicePixelRatio = dpr;
+  Chart.defaults.devicePixelRatio = liveDpr();
   Chart.defaults.animation = false;
   Chart.defaults.responsive = true;
   Chart.defaults.maintainAspectRatio = false;
@@ -307,9 +304,8 @@ function patchChartForLive(Chart: ChartStatic): void {
   Chart.defaults.font.size = 12;
   Chart.defaults.font.weight = "500";
   Chart.defaults.color = "#3D5C60";
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const plugins = Chart.defaults.plugins as any;
-  if (plugins.legend?.labels) {
+  var plugins = Chart.defaults.plugins || {};
+  if (plugins.legend && plugins.legend.labels) {
     plugins.legend.labels.boxWidth = 12;
     plugins.legend.labels.padding = 12;
     plugins.legend.labels.usePointStyle = true;
@@ -322,270 +318,240 @@ function patchChartForLive(Chart: ChartStatic): void {
     plugins.tooltip.padding = 10;
     plugins.tooltip.cornerRadius = 8;
   }
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const el = Chart.defaults.elements as any;
-  if (el.bar) {
-    el.bar.borderRadius = 5;
-    el.bar.borderSkipped = false;
-  }
+  var el = Chart.defaults.elements || {};
+  if (el.bar) { el.bar.borderRadius = 5; el.bar.borderSkipped = false; }
   if (el.line) el.line.borderWidth = 2.5;
-  if (el.point) {
-    el.point.radius = 5;
-    el.point.hoverRadius = 8;
-    el.point.hitRadius = 12;
-  }
+  if (el.point) { el.point.radius = 5; el.point.hoverRadius = 8; el.point.hitRadius = 12; }
   Chart.defaults.interaction = { mode: "nearest", intersect: true };
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const scale = Chart.defaults.scale as any;
-  if (scale.grid) {
-    scale.grid.color = "rgba(26,74,75,0.08)";
-    scale.grid.drawBorder = false;
-  }
+  var scale = Chart.defaults.scale || {};
+  if (scale.grid) { scale.grid.color = "rgba(26,74,75,0.08)"; scale.grid.drawBorder = false; }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  function forceLiveOptions(cfg: any) {
+  function forceLiveOptions(cfg) {
     if (!cfg || typeof cfg !== "object") return cfg;
     cfg.options = cfg.options || {};
     cfg.options.responsive = true;
     cfg.options.maintainAspectRatio = false;
     cfg.options.animation = false;
     cfg.options.devicePixelRatio = liveDpr();
-    const type = String(cfg.type || "").toLowerCase();
-    const isDonut = type === "doughnut" || type === "pie";
-    const isHbar = cfg.options.indexAxis === "y";
-    const isScatter = type === "scatter";
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const datasets: any[] = Array.isArray(cfg.data?.datasets)
-      ? cfg.data.datasets
-      : [];
-    // index+intersect:false maps doughnut arcs wrong (top↔bottom); bars need axis.
-    if (isDonut) {
-      cfg.options.interaction = { mode: "nearest", intersect: true };
-    } else if (isScatter) {
-      cfg.options.interaction = { mode: "nearest", intersect: true };
-    } else if (isHbar) {
-      cfg.options.interaction = { mode: "index", intersect: false, axis: "y" };
-    } else {
-      cfg.options.interaction = { mode: "index", intersect: false, axis: "x" };
-    }
-    if (isScatter) {
-      cfg.options.elements = cfg.options.elements || {};
-      cfg.options.elements.point = {
-        ...(cfg.options.elements.point || {}),
-        radius: 10,
-        hoverRadius: 14,
-        hitRadius: 16,
-      };
-      for (const ds of datasets) {
-        const r = Number(ds.pointRadius);
-        if (!Number.isFinite(r) || r < 8) ds.pointRadius = 10;
-        const hr = Number(ds.pointHoverRadius);
-        if (!Number.isFinite(hr) || hr < 11) ds.pointHoverRadius = 14;
-        if (ds.borderWidth == null) ds.borderWidth = 2;
-      }
-    }
+    var type = String(cfg.type || "").toLowerCase();
+    var isDonut = type === "doughnut" || type === "pie";
+    var isHbar = cfg.options.indexAxis === "y";
+    var isScatter = type === "scatter";
+    var datasets = Array.isArray(cfg.data && cfg.data.datasets) ? cfg.data.datasets : [];
+    cfg.options.interaction = isDonut || isScatter
+      ? { mode: "nearest", intersect: true }
+      : isHbar
+        ? { mode: "index", intersect: false, axis: "y" }
+        : { mode: "index", intersect: false, axis: "x" };
     cfg.options.plugins = cfg.options.plugins || {};
-    const multiSeries = datasets.length >= 2;
-    const hasNamed =
-      multiSeries &&
-      datasets.some(
-        (d: { label?: string }) =>
-          typeof d?.label === "string" && d.label.trim().length > 0,
-      );
-    // Donut uses HTML .valued-legend; keep Chart.js legend off. Else show series names.
-    const legendPrev = cfg.options.plugins.legend || {};
-    cfg.options.plugins.legend = {
-      ...legendPrev,
+    var multiSeries = datasets.length >= 2;
+    var hasNamed = multiSeries && datasets.some(function (d) { return typeof (d && d.label) === "string" && d.label.trim().length > 0; });
+    var legendPrev = cfg.options.plugins.legend || {};
+    cfg.options.plugins.legend = Object.assign({}, legendPrev, {
       display: isDonut ? false : hasNamed || legendPrev.display === true,
       position: legendPrev.position || "bottom",
-      labels: {
-        ...(typeof legendPrev.labels === "object" ? legendPrev.labels : {}),
+      labels: Object.assign({}, typeof legendPrev.labels === "object" ? legendPrev.labels : {}, {
         usePointStyle: true,
         boxWidth: 10,
-        padding: 14,
-      },
-    };
-    cfg.options.plugins.tooltip = {
-      ...(cfg.options.plugins.tooltip || {}),
-      enabled: true,
-      position: "nearest",
-      yAlign: "bottom",
-      xAlign: "center",
-      caretPadding: 8,
-      displayColors: true,
-      callbacks: {
-        ...(cfg.options.plugins.tooltip?.callbacks || {}),
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        label(ctx: any) {
-          const dsLabel = ctx.dataset?.label ? String(ctx.dataset.label) : "";
-          const cat = ctx.label != null ? String(ctx.label) : "";
-          let raw: number | undefined;
-          if (isDonut) {
-            raw = typeof ctx.parsed === "number" ? ctx.parsed : Number(ctx.raw);
-          } else if (ctx.parsed && typeof ctx.parsed === "object") {
-            const p = ctx.parsed as { x?: number; y?: number };
-            raw = typeof p.y === "number" ? p.y : p.x;
-          } else if (typeof ctx.parsed === "number") {
-            raw = ctx.parsed;
-          }
-          const num =
-            raw != null && Number.isFinite(raw)
-              ? String(Math.round(raw * 100) / 100)
-              : String(ctx.formattedValue ?? "");
-          let pct = "";
-          if (isDonut && raw != null && ctx.chart?.data?.datasets?.[0]?.data) {
-            const data = ctx.chart.data.datasets[0].data as number[];
-            const sum = data.reduce((a, b) => a + (Number(b) || 0), 0);
-            if (sum > 0) pct = ` (${Math.round((raw / sum) * 100)}%)`;
-          }
-          const head = dsLabel || cat;
-          if (head && cat && dsLabel && cat !== dsLabel) {
-            return `${dsLabel} · ${cat}: ${num}${pct}`;
-          }
-          if (head) return `${head}: ${num}${pct}`;
-          return num + pct;
-        },
-      },
-    };
+        padding: 14
+      })
+    });
     return cfg;
   }
 
-  const Orig = Chart;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  function Patched(this: unknown, ctx: HTMLCanvasElement, cfg: any) {
+  var Orig = Chart;
+  function Patched(ctx, cfg) {
     return new Orig(ctx, forceLiveOptions(cfg));
   }
   Patched.prototype = Orig.prototype;
-  Object.keys(Orig).forEach((k) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (Patched as any)[k] = (Orig as any)[k];
-  });
-  if (Orig.getChart) {
-    Patched.getChart = function (c: HTMLCanvasElement) {
-      return Orig.getChart!(c);
-    };
+  Object.keys(Orig).forEach(function (k) { Patched[k] = Orig[k]; });
+  if (Orig.getChart) Patched.getChart = function (c) { return Orig.getChart(c); };
+  window.Chart = Patched;
+})();
+`;
+
+function buildSandboxedSrcDoc(
+  html: string,
+  uid: string,
+  compact: boolean,
+  chartUmdSource: string,
+): string {
+  const { markup, styles, scripts } = splitMarkupAndScripts(html, uid);
+  const compactStyle = compact
+    ? ".live-chart-mount { min-height: 180px; padding: 8px 10px 10px; }"
+    : "";
+  const scriptBlock = scripts.map(escapeScriptClose).join("\n");
+  const umdSafe = escapeScriptClose(chartUmdSource);
+
+  return `<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:;" />
+<style>${LIVE_CSS}\n${compactStyle}\n${styles}</style>
+</head>
+<body>
+<div class="live-chart-mount">${markup}</div>
+<script>${umdSafe}</script>
+<script>${CHART_PATCH_BOOTSTRAP}</script>
+<script>
+(function () {
+  var mount = document.querySelector(".live-chart-mount");
+  function sizeCanvases() {
+    if (!mount) return;
+    mount.querySelectorAll("canvas").forEach(function (el) {
+      var box = el.closest(".liber-live-box, .donut-viz") || el.parentElement;
+      if (!box) return;
+      var r = box.getBoundingClientRect();
+      if (r.width >= 8 && r.height >= 8) {
+        el.style.width = Math.round(r.width) + "px";
+        el.style.height = Math.round(r.height) + "px";
+      }
+    });
   }
-  window.Chart = Patched as unknown as ChartStatic;
-  window.__LIBER_CHART_LIVE_PATCHED__ = true;
-}
-
-function destroyChartsIn(root: HTMLElement): void {
-  const Chart = window.Chart;
-  if (!Chart?.getChart) return;
-  root.querySelectorAll("canvas").forEach((c) => {
+  function reportHeight() {
+    if (!mount) return;
+    var h = Math.ceil(mount.getBoundingClientRect().height);
+    if (h > 0) {
+      window.parent.postMessage({ type: "liber-chart-height", uid: ${JSON.stringify(uid)}, height: h }, "*");
+    }
+  }
+  requestAnimationFrame(function () {
+    sizeCanvases();
     try {
-      Chart.getChart!(c as HTMLCanvasElement)?.destroy();
-    } catch {
-      /* ignore */
+      ${scriptBlock}
+    } catch (err) {
+      var p = document.createElement("p");
+      p.textContent = err && err.message ? String(err.message) : "Chart.js error";
+      p.style.cssText = "margin:0;padding:16px;text-align:center;color:#6A7160;font-size:13px;";
+      if (mount) { mount.textContent = ""; mount.appendChild(p); }
+    }
+    reportHeight();
+    setTimeout(reportHeight, 80);
+    setTimeout(reportHeight, 260);
+    if (typeof ResizeObserver !== "undefined" && mount) {
+      new ResizeObserver(reportHeight).observe(mount);
     }
   });
+})();
+</script>
+</body>
+</html>`;
 }
 
-function resizeChartsIn(root: HTMLElement): void {
-  const Chart = window.Chart;
-  if (!Chart?.getChart) return;
-  root.querySelectorAll("canvas").forEach((c) => {
-    const ch = Chart.getChart!(c as HTMLCanvasElement);
-    if (!ch) return;
-    try {
-      ch.resize();
-      ch.update("none");
-    } catch {
-      /* ignore */
-    }
-  });
+let chartUmdPromise: Promise<string> | null = null;
+
+function loadChartUmdSource(): Promise<string> {
+  if (!chartUmdPromise) {
+    chartUmdPromise = fetch("/vendor/chart.umd.min.js").then(async (res) => {
+      if (!res.ok) throw new Error(`Chart.js load failed (${res.status})`);
+      return res.text();
+    });
+  }
+  return chartUmdPromise;
 }
 
 export function LiveChart({
-  html,
+  html = "",
+  config = null,
   title = "Живой график",
   className = "",
   showBadge = false,
   compact = false,
 }: Props) {
-  const mountRef = useRef<HTMLDivElement>(null);
   const reactId = useId().replace(/:/g, "");
-  const styleId = reactId;
   const canvasUid = `liber${reactId}`;
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [frameHeight, setFrameHeight] = useState(compact ? 220 : 280);
+  const [configError, setConfigError] = useState<string | null>(null);
+  const [srcDoc, setSrcDoc] = useState("");
+
+  const hasConfig = Boolean(config && typeof config === "object");
+  const hasHtml = Boolean(html.trim());
 
   useEffect(() => {
-    const mount = mountRef.current;
-    if (!mount || !html.trim()) return;
-
+    if (hasConfig || !hasHtml) {
+      setSrcDoc("");
+      return;
+    }
     let cancelled = false;
-    let ro: ResizeObserver | null = null;
-    const timers: number[] = [];
+    setConfigError(null);
+    void loadChartUmdSource()
+      .then((umd) => {
+        if (!cancelled) {
+          setSrcDoc(buildSandboxedSrcDoc(html, canvasUid, compact, umd));
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setConfigError(err instanceof Error ? err.message : "Chart.js load error");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canvasUid, compact, hasConfig, hasHtml, html]);
+
+  useEffect(() => {
+    if (!srcDoc) return;
+    const onMessage = (ev: MessageEvent) => {
+      if (ev.source !== iframeRef.current?.contentWindow) return;
+      const data = ev.data as { type?: string; uid?: string; height?: number } | null;
+      if (
+        data?.type === "liber-chart-height" &&
+        data.uid === canvasUid &&
+        typeof data.height === "number" &&
+        Number.isFinite(data.height) &&
+        data.height >= 80 &&
+        data.height <= 1400
+      ) {
+        setFrameHeight(Math.ceil(data.height));
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [canvasUid, srcDoc]);
+
+  useEffect(() => {
+    if (!hasConfig || !config || !canvasRef.current) return;
+    let cancelled = false;
+    let instance: { destroy: () => void } | null = null;
+    setConfigError(null);
 
     void (async () => {
       try {
-        const Chart = await ensureChartJs();
-        if (cancelled || !mountRef.current) return;
-        patchChartForLive(Chart);
-
-        destroyChartsIn(mount);
-        const prepared = prepareLiveFragment(html, canvasUid);
-        mount.innerHTML = prepared;
-
-        const pending = Array.from(mount.querySelectorAll("script"));
-        pending.forEach((old) => old.parentNode?.removeChild(old));
-
-        // Layout first (aspect boxes get real size), then new Chart()
-        await new Promise<void>((r) =>
-          requestAnimationFrame(() => requestAnimationFrame(() => r())),
-        );
-        if (cancelled || !mountRef.current) return;
-
-        // Pre-size canvases so Chart never boots at default 300×150
-        mount.querySelectorAll("canvas").forEach((c) => {
-          const el = c as HTMLCanvasElement;
-          const box = (el.closest(".liber-live-box, .donut-viz") ||
-            el.parentElement) as HTMLElement | null;
-          if (!box) return;
-          const r = box.getBoundingClientRect();
-          if (r.width < 8 || r.height < 8) return;
-          el.style.width = `${Math.round(r.width)}px`;
-          el.style.height = `${Math.round(r.height)}px`;
-        });
-
-        for (const old of pending) {
-          const s = document.createElement("script");
-          s.text = wrapChartScriptIife(old.textContent || "");
-          mount.appendChild(s);
-        }
-
-        resizeChartsIn(mount);
-        timers.push(
-          window.setTimeout(() => resizeChartsIn(mount), 50),
-          window.setTimeout(() => resizeChartsIn(mount), 200),
-          window.setTimeout(() => resizeChartsIn(mount), 500),
-        );
-
-        ro = new ResizeObserver(() => resizeChartsIn(mount));
-        ro.observe(mount);
-        mount
-          .querySelectorAll(".liber-live-box, .donut-viz")
-          .forEach((box) => ro!.observe(box));
-      } catch (e) {
-        if (!cancelled && mountRef.current) {
-          mountRef.current.innerHTML = `<p class="live-chart-empty">${
-            e instanceof Error ? e.message : "Chart.js error"
-          }</p>`;
+        const mod = await import("chart.js/auto");
+        if (cancelled || !canvasRef.current) return;
+        const Chart = mod.default as unknown as ChartStatic;
+        const nextCfg = {
+          ...config,
+          options: {
+            ...(typeof config.options === "object" && config.options ? config.options : {}),
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: false,
+            devicePixelRatio: liveDpr(),
+          },
+        };
+        instance = new Chart(canvasRef.current, nextCfg);
+      } catch (err) {
+        if (!cancelled) {
+          setConfigError(err instanceof Error ? err.message : "Chart.js error");
         }
       }
     })();
 
     return () => {
       cancelled = true;
-      ro?.disconnect();
-      timers.forEach((t) => clearTimeout(t));
-      if (mountRef.current) destroyChartsIn(mountRef.current);
+      instance?.destroy();
     };
-  }, [html]);
+  }, [config, hasConfig]);
 
-  if (!html.trim()) {
+  if (!hasConfig && !hasHtml) {
     return (
       <div className={`live-chart is-empty ${className}`.trim()}>
-        <p className="live-chart-empty">Нет HTML графика</p>
+        <p className="live-chart-empty">Нет данных графика</p>
       </div>
     );
   }
@@ -595,15 +561,43 @@ export function LiveChart({
       className={`live-chart is-inline${compact ? " is-compact" : ""} ${className}`.trim()}
       title={title}
     >
-      <style id={`liber-live-css-${styleId}`}>{LIVE_CSS}</style>
       {showBadge ? (
         <div className="live-chart-badge" aria-hidden>
-          <span>Интерактивный график</span>
+          <span>Live</span>
           <span className="live-chart-badge-sep">·</span>
-          <span>точная печатная копия — в PDF</span>
+          <span>Chart.js</span>
         </div>
       ) : null}
-      <div ref={mountRef} className="live-chart-mount" />
+
+      {hasConfig ? (
+        configError ? (
+          <p className="live-chart-empty">{configError}</p>
+        ) : (
+          <div className="live-chart-mount" style={{ height: compact ? 220 : 280 }}>
+            <canvas ref={canvasRef} aria-label={title} />
+          </div>
+        )
+      ) : configError ? (
+        <p className="live-chart-empty">{configError}</p>
+      ) : srcDoc ? (
+        <iframe
+          ref={iframeRef}
+          className="live-chart-frame"
+          title={title}
+          sandbox="allow-scripts"
+          srcDoc={srcDoc}
+          style={{
+            width: "100%",
+            height: `${frameHeight}px`,
+            border: 0,
+            display: "block",
+            background: "#fff",
+            borderRadius: "12px",
+          }}
+        />
+      ) : (
+        <p className="live-chart-empty">Загрузка графика…</p>
+      )}
     </div>
   );
 }

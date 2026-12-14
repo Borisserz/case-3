@@ -12,6 +12,8 @@
   },
   "dependencies": {
     "@xyflow/react": "^12.12.0",
+    "chart.js": "^4.6.3",
+    "dompurify": "^3.5.1",
     "framer-motion": "^12.43.0",
     "katex": "^0.16.47",
     "mermaid": "^11.17.2",
@@ -20,6 +22,7 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@types/dompurify": "^3.0.5",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",
