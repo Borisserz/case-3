@@ -1,6 +1,6 @@
 /** Build multipart body for POST /api/run from Liber desk composer state. */
 
-import { deckStyleToApiPayload, type DeckStyle } from "../deckStyle";
+import { deckStyleToApiPayload, type DeckStyle } from "../features/presentation/deckStyle";
 import type { LiberWorkMode } from "../domain/liberModes";
 import type { SourceDraft } from "../domain/liberTypes";
 import { asksForPhoto } from "../domain/photoChip";

@@ -1,6 +1,6 @@
 /** Chat deck card hero: prefer live IR twin over PNG downscale. */
 
-import type { DeckIR } from "../deckTypes";
+import type { DeckIR } from "../features/presentation/deckTypes";
 
 /** Design size for scaled chat hero (matches 16:9 slide frame). */
 export const CHAT_DECK_HERO_W = 960;

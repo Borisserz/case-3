@@ -10,17 +10,17 @@ import {
 } from "react";
 import { useReducedMotion } from "framer-motion";
 import { FEATURES } from "../config/features";
-import { ChatComposer } from "../ChatComposer";
-import { DashboardPickModal } from "../DashboardPickModal";
-import { DashboardReadModal } from "../DashboardReadModal";
-import { SourceReadModal } from "../SourceReadModal";
+import { ChatComposer } from "../features/chat/ChatComposer";
+import { DashboardPickModal } from "../features/dashboard/DashboardPickModal";
+import { DashboardReadModal } from "../features/dashboard/DashboardReadModal";
+import { SourceReadModal } from "../features/report/SourceReadModal";
 import { shotsSource, shotsTitle } from "../domain/dashboardCapture";
 import { composerPlaques, dropSourcePart } from "../domain/sourcePack";
 import { isExternalFileDrag, leftDropRoot } from "../domain/fileDrag";
 import { loadOpenChat } from "../domain/openChat";
 import { carriedArtifactId, memoryStripLine } from "../domain/memoryStrip";
-import { ChatMessages } from "../ChatMessages";
-import { IconHelp, IconPanelRight } from "../icons";
+import { ChatMessages } from "../features/chat/ChatMessages";
+import { IconHelp, IconPanelRight } from "../shared/icons";
 import { useLiberEdits } from "./useLiberEdits";
 import { useMakePresentation } from "./useMakePresentation";
 import { useResumeFailedRun } from "./useResumeFailedRun";
@@ -58,18 +58,18 @@ import { useDashboardSession } from "./useDashboardSession";
 import { useSourceModal } from "./useSourceModal";
 import { useWindowDropWatchdog } from "./useWindowDropWatchdog";
 import { ArtifactRailContainer } from "./ArtifactRailContainer";
-import { DeckStyleSheet } from "../DeckStyleSheet";
+import { DeckStyleSheet } from "../features/presentation/DeckStyleSheet";
 import {
   loadDeckStyle,
   saveDeckStyle,
   type DeckStyle,
   type DeckThemePackInfo,
   FALLBACK_DECK_PACKS,
-} from "../deckStyle";
-import { starterPromptForStructure } from "../deckTemplates";
-import { HelpModal } from "../HelpModal";
-import { SettingsModal } from "../SettingsModal";
-import { Sidebar } from "../Sidebar";
+} from "../features/presentation/deckStyle";
+import { starterPromptForStructure } from "../features/presentation/deckTemplates";
+import { HelpModal } from "../shared/HelpModal";
+import { SettingsModal } from "../shared/SettingsModal";
+import { Sidebar } from "../features/chat/Sidebar";
 
 export default function App() {
   const [health, setHealth] = useState<Health | null>(null);

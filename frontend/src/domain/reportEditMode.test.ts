@@ -14,7 +14,7 @@ import {
   slidesFilmTabLabel,
   toastUndoVisible,
 } from "./reportEditMode";
-import { wrapChartScriptIife } from "../LiveChart";
+import { wrapChartScriptIife } from "../features/report/LiveChart";
 
 describe("reportEditMode", () => {
   it("hides block edits when mode is off", () => {

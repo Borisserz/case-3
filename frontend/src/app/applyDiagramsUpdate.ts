@@ -1,10 +1,10 @@
 /** Apply diagram list (+ undo toast) after Liber edit/regenerate. */
 
 import type { Dispatch, SetStateAction } from "react";
-import type { DiagramUpdateMeta } from "../DiagramPane";
-import type { DiagramInfo } from "../DiagramFullscreen";
+import type { DiagramUpdateMeta } from "../features/diagram/DiagramPane";
+import type { DiagramInfo } from "../features/diagram/DiagramFullscreen";
 import type { Msg } from "../domain/liberTypes";
-import type { ActiveArtifact } from "../ArtifactRail";
+import type { ActiveArtifact } from "../features/report/ArtifactRail";
 
 type UndoOffer = { msgId: string; runId: string } | null;
 

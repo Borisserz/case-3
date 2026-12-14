@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { buildRunFormData } from "./buildRunFormData";
-import { DEFAULT_DECK_STYLE } from "../deckStyle";
+import { DEFAULT_DECK_STYLE } from "../features/presentation/deckStyle";
 
 describe("buildRunFormData", () => {
   it("posts document photo_mode and report formats", () => {

@@ -9,7 +9,7 @@ import {
 import { rememberCarriedRun } from "../domain/carriedRun";
 import { clearOpenChat } from "../domain/openChat";
 import type { Msg, RunResult, SourceDraft } from "../domain/liberTypes";
-import type { ActiveArtifact } from "../ArtifactRail";
+import type { ActiveArtifact } from "../features/report/ArtifactRail";
 import type { EditError } from "./useLiberEdits";
 
 type Deps = {

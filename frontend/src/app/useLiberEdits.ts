@@ -8,20 +8,20 @@ import {
   type SetStateAction,
 } from "react";
 import { editsApi } from "../api/endpoints";
-import type { ChartEditRequest } from "../ChartEditSheet";
-import { useConfirm } from "../ConfirmModal";
+import type { ChartEditRequest } from "../features/report/ChartEditSheet";
+import { useConfirm } from "../shared/ConfirmModal";
 import {
   chartNumberEditConfirm,
   numberChangeFromEditError,
 } from "../domain/chartTypeFit";
-import type { ImageEditRequest } from "../ImageEditModal";
-import type { ParagraphEditRequest } from "../ParagraphEditSheet";
+import type { ImageEditRequest } from "../features/report/ImageEditModal";
+import type { ParagraphEditRequest } from "../features/report/ParagraphEditSheet";
 import type {
   HeadingEditRequest,
   HeadingInsertRequest,
-} from "../HeadingEditTypes";
-import type { ListEditRequest } from "../ListEditTypes";
-import type { TableEditRequest } from "../TableEditSheet";
+} from "../features/report/HeadingEditTypes";
+import type { ListEditRequest } from "../features/report/ListEditTypes";
+import type { TableEditRequest } from "../features/report/TableEditSheet";
 import { asDownloads } from "../domain/runHelpers";
 import type { Msg, RunResult } from "../domain/liberTypes";
 import {

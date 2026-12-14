@@ -4,7 +4,7 @@ import { runsApi, slidesApi } from "../api/endpoints";
 import { attachSlidesPayload } from "./attachSlidesPayload";
 import type { Msg, RunResult } from "./liberTypes";
 import { slidesJobInFlight } from "./runHelpers";
-import type { ArtifactTab } from "../ArtifactRail";
+import type { ArtifactTab } from "../features/report/ArtifactRail";
 
 export function offersNewChat(op: string): boolean {
   return op === "full";

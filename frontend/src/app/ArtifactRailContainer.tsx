@@ -1,15 +1,15 @@
 /** ArtifactRail prop wiring container (keeps App shell scannable). */
 
 import type { Dispatch, SetStateAction } from "react";
-import { ArtifactRail, type ActiveArtifact, type ArtifactTab } from "../ArtifactRail";
-import type { ChartEditRequest, PaletteInfo } from "../ChartEditSheet";
-import type { DiagramInfo } from "../DiagramFullscreen";
+import { ArtifactRail, type ActiveArtifact, type ArtifactTab } from "../features/report/ArtifactRail";
+import type { ChartEditRequest, PaletteInfo } from "../features/report/ChartEditSheet";
+import type { DiagramInfo } from "../features/diagram/DiagramFullscreen";
 import type { EditHistoryDesc } from "../domain/reportEditMode";
-import type { HeadingEditRequest, HeadingInsertRequest } from "../HeadingEditTypes";
-import type { ImageEditRequest } from "../ImageEditModal";
-import type { ListEditRequest } from "../ListEditTypes";
-import type { ParagraphEditRequest } from "../ParagraphEditSheet";
-import type { TableEditRequest } from "../TableEditSheet";
+import type { HeadingEditRequest, HeadingInsertRequest } from "../features/report/HeadingEditTypes";
+import type { ImageEditRequest } from "../features/report/ImageEditModal";
+import type { ListEditRequest } from "../features/report/ListEditTypes";
+import type { ParagraphEditRequest } from "../features/report/ParagraphEditSheet";
+import type { TableEditRequest } from "../features/report/TableEditSheet";
 import type { Msg, RunResult, SourceAttachment, SourceDraft } from "../domain/liberTypes";
 import { applyDiagramsUpdate } from "./applyDiagramsUpdate";
 

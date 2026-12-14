@@ -2,8 +2,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./app/App";
 import { installWorkspaceFetch } from "./app/workspaceId";
-import { ErrorBoundary } from "./components/ErrorBoundary";
-import { ConfirmProvider } from "./ConfirmModal";
+import { ErrorBoundary } from "./shared/ErrorBoundary";
+import { ConfirmProvider } from "./shared/ConfirmModal";
 /* Direct imports — Vite @import inlining was serving a stale CSS bundle. */
 import "./styles/tokens.css";
 import "./styles/shell.css";

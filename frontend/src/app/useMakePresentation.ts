@@ -23,8 +23,8 @@ import type { Msg, RunResult } from "../domain/liberTypes";
 import {
   deckStyleToApiPayload,
   type DeckStyle,
-} from "../deckStyle";
-import type { ActiveArtifact, ArtifactTab } from "../ArtifactRail";
+} from "../features/presentation/deckStyle";
+import type { ActiveArtifact, ArtifactTab } from "../features/report/ArtifactRail";
 
 type Args = {
   deckStyle: DeckStyle;

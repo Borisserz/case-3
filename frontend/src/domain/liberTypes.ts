@@ -108,7 +108,7 @@ export type RunResult = {
   database_turn?: boolean;
   source_text?: string;
   /** Live deck IR for editable twin canvas */
-  deck?: import("../deckTypes").DeckIR | null;
+  deck?: import("../features/presentation/deckTypes").DeckIR | null;
   /** Liber composer mode that produced this run */
   output_mode?: string;
   /** Source the user sent. Restored when a chat is opened from history. */

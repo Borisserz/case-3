@@ -1,4 +1,4 @@
-import type { ConfirmOptions } from "../ConfirmModal";
+import type { ConfirmOptions } from "../shared/ConfirmModal";
 
 /** KPI cards stay view/delete-only — no ChartEditSheet / type retune. */
 export function chartTypeAllowsEdit(

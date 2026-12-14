@@ -4,7 +4,7 @@ import { useEffect, type Dispatch, type SetStateAction } from "react";
 import { systemApi } from "../api/endpoints";
 import { FEATURES } from "../config/features";
 import type { Health } from "../domain/liberTypes";
-import type { DeckThemePackInfo } from "../deckStyle";
+import type { DeckThemePackInfo } from "../features/presentation/deckStyle";
 
 type Deps = {
   setHealth: Dispatch<SetStateAction<Health | null>>;

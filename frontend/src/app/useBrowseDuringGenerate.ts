@@ -8,7 +8,7 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
-import type { ActiveArtifact } from "../ArtifactRail";
+import type { ActiveArtifact } from "../features/report/ArtifactRail";
 import {
   applyMsgs,
   browsingComposerHint,

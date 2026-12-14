@@ -66,8 +66,8 @@ import type {
   SourceAttachment,
   SourceDraft,
 } from "../domain/liberTypes";
-import { slidesAutoKickPayload, type DeckStyle } from "../deckStyle";
-import type { ActiveArtifact, ArtifactTab } from "../ArtifactRail";
+import { slidesAutoKickPayload, type DeckStyle } from "../features/presentation/deckStyle";
+import type { ActiveArtifact, ArtifactTab } from "../features/report/ArtifactRail";
 import { buildRunFormData } from "./buildRunFormData";
 
 /** Grouped deps so App wiring stays scannable (composer / desk / runRefs). */

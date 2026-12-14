@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { DEFAULT_DECK_STYLE, slidesAutoKickPayload } from "../deckStyle";
+import { DEFAULT_DECK_STYLE, slidesAutoKickPayload } from "../features/presentation/deckStyle";
 import {
   slidesJobInFlight,
   slidesJobNeedsKick,

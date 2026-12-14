@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { ActiveArtifact } from "../ArtifactRail";
+import type { ActiveArtifact } from "../features/report/ArtifactRail";
 import type { UserPhotoThumb } from "../domain/liberTypes";
 
 describe("userPhotoArtifact", () => {

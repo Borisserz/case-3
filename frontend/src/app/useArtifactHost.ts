@@ -11,7 +11,7 @@ import { sourceApi } from "../api/endpoints";
 import type {
   ActiveArtifact,
   ArtifactTab,
-} from "../ArtifactRail";
+} from "../features/report/ArtifactRail";
 import type { CraftFilmFrame } from "../domain/craftSteps";
 import type {
   Msg,
