@@ -9,39 +9,14 @@ import {
   useState,
 } from "react";
 import { useReducedMotion } from "framer-motion";
-import { dashboardApi, systemApi } from "../api/endpoints";
 import { FEATURES } from "../config/features";
-import { ArtifactRail } from "../ArtifactRail";
 import { ChatComposer } from "../ChatComposer";
 import { DashboardPickModal } from "../DashboardPickModal";
 import { DashboardReadModal } from "../DashboardReadModal";
 import { SourceReadModal } from "../SourceReadModal";
-import {
-  captureWarning,
-  dashboardCardFromSource,
-  DASHBOARD_SHOT_TOAST,
-  isDashboardSource,
-  matchDashboardFile,
-  phraseMiss,
-  phrasePlan,
-  phraseRoute,
-  attachCaptureMarkdowns,
-  removeShotAt,
-  shotsSource,
-  shotsTitle,
-  withShots,
-  type DashboardCard,
-} from "../domain/dashboardCapture";
-import {
-  composerPlaques,
-  dropSourcePart,
-  ensureSourceParts,
-  replaceSourcePartText,
-  sourceParts,
-} from "../domain/sourcePack";
-import { docsForSourceModal } from "../domain/sourceRead";
+import { shotsSource, shotsTitle } from "../domain/dashboardCapture";
+import { composerPlaques, dropSourcePart } from "../domain/sourcePack";
 import { isExternalFileDrag, leftDropRoot } from "../domain/fileDrag";
-import { uid } from "../domain/runHelpers";
 import { loadOpenChat } from "../domain/openChat";
 import { carriedArtifactId, memoryStripLine } from "../domain/memoryStrip";
 import { ChatMessages } from "../ChatMessages";
@@ -76,9 +51,13 @@ import { useSourceIngest } from "./useSourceIngest";
 import { useStopGeneration } from "./useStopGeneration";
 import { useLiberToast } from "./useLiberToast";
 import { LiberToastBar } from "./LiberToastBar";
-import { applyDiagramsUpdate } from "./applyDiagramsUpdate";
 import { useBrowseDuringGenerate } from "./useBrowseDuringGenerate";
 import { useReportHistory } from "./useReportHistory";
+import { useDatabaseToggle } from "./useDatabaseToggle";
+import { useDashboardSession } from "./useDashboardSession";
+import { useSourceModal } from "./useSourceModal";
+import { useWindowDropWatchdog } from "./useWindowDropWatchdog";
+import { ArtifactRailContainer } from "./ArtifactRailContainer";
 import { DeckStyleSheet } from "../DeckStyleSheet";
 import {
   loadDeckStyle,
@@ -139,32 +118,8 @@ export default function App() {
     message: string;
   } | null>(null);
   const { toast, toastTone, setToast, showToast } = useLiberToast();
-  const [databaseOn, setDatabaseOn] = useState(false);
-  const [databaseBusy, setDatabaseBusy] = useState(false);
-  const onDatabaseToggle = useCallback(async () => {
-    if (databaseOn) {
-      setDatabaseOn(false);
-      return;
-    }
-    if (databaseBusy) return;
-    setDatabaseBusy(true);
-    try {
-      const res = await systemApi.databaseHealth();
-      const body = (await res.json().catch(() => ({}))) as { ok?: boolean };
-      if (res.ok && body.ok) {
-        setDatabaseOn(true);
-        showToast("Подключено к базе", 2200);
-      } else {
-        setDatabaseOn(false);
-        showToast("База недоступна", 3200, "warn");
-      }
-    } catch {
-      setDatabaseOn(false);
-      showToast("База недоступна", 3200, "warn");
-    } finally {
-      setDatabaseBusy(false);
-    }
-  }, [databaseBusy, databaseOn, showToast]);
+  const { databaseOn, databaseBusy, onDatabaseToggle } =
+    useDatabaseToggle(showToast);
   /** B21 / session stack: undo after Liber edit */
   const [undoOffer, setUndoOffer] = useState<{
     msgId: string;
@@ -196,21 +151,6 @@ export default function App() {
   /** Text of attached .txt/.md for Source tab / plaque. */
   const [sourceDraft, setSourceDraft] = useState<SourceDraft | null>(null);
   const [plaqueDismissed, setPlaqueDismissed] = useState(false);
-  const [dashboardOpen, setDashboardOpen] = useState(false);
-  const [dashboardRead, setDashboardRead] = useState<{
-    title: string;
-    text: string;
-  } | null>(null);
-  const [sourceReadDocs, setSourceReadDocs] = useState<
-    SourceAttachment[] | null
-  >(null);
-  const [sourceReadAt, setSourceReadAt] = useState(0);
-  const [sourceReadLive, setSourceReadLive] = useState(false);
-  const closeSourceRead = useCallback(() => setSourceReadDocs(null), []);
-  const closeDashboardRead = useCallback(() => setDashboardRead(null), []);
-  const [phraseViewer, setPhraseViewer] = useState<string | null>(null);
-  const activeCardId = useRef<string | null>(null);
-  const cardsRef = useRef<Map<string, DashboardCard>>(new Map());
   const chatRef = useRef<HTMLTextAreaElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
@@ -544,319 +484,50 @@ export default function App() {
     },
   });
 
-  const putCard = useCallback(
-    (id: string, card: DashboardCard) => {
-      cardsRef.current.set(id, card);
-      setMsgs((list) =>
-        list.map((msg) =>
-          msg.id === id && msg.role === "bot" ? { ...msg, dashboard: card } : msg,
-        ),
-      );
-    },
-    [setMsgs],
-  );
+  const {
+    dashboardOpen,
+    dashboardRead,
+    phraseViewer,
+    openDashboardShots,
+    closeDashboard,
+    closeDashboardRead,
+    openDashboardRead,
+    onDashboardShot,
+    openDashboardCard,
+    openFreshDashboard,
+    removeActiveShot,
+    setActiveViewer,
+    sendFromComposer,
+  } = useDashboardSession({
+    chat,
+    file,
+    sourceDraft,
+    msgs,
+    setChat,
+    setFile,
+    setSourceDraft,
+    setPlaqueDismissed,
+    setMsgs,
+    setMsgsRouted,
+    showToast,
+    send,
+  });
 
-  const closeDashboard = useCallback(() => {
-    setDashboardOpen(false);
-    const id = activeCardId.current;
-    if (!id) return;
-    const card = cardsRef.current.get(id);
-    if (!card) return;
-    if (!card.shots.length) {
-      cardsRef.current.delete(id);
-      setMsgs((list) =>
-        list.filter(
-          (msg) => !(msg.id === id && msg.role === "bot" && !msg.text.trim()),
-        ),
-      );
-      return;
-    }
-    if (!card.shots.some((shot) => shot.markdown.trim())) return;
-    setSourceDraft((current) => {
-      const next = attachCaptureMarkdowns(
-        ensureSourceParts(current),
-        card.shots.map((shot) => ({ name: shot.name, markdown: shot.markdown })),
-      );
-      const rejected = next.rejected;
-      const added = card.shots.length;
-      queueMicrotask(() =>
-        showToast(
-          rejected
-            ? "Лимит — 5 документов. Открепите один, чтобы добавить новый."
-            : `Данные прикреплены (${added} экр.) — напишите вопрос или выберите действие`,
-          rejected ? 5200 : 3200,
-          rejected ? "warn" : "default",
-        ),
-      );
-      return next.draft;
-    });
-    setFile(null);
-    setPlaqueDismissed(false);
-  }, [setFile, setMsgs, setSourceDraft, showToast]);
-
-  const onDashboardShot = useCallback(
-    (docs: { name: string; markdown: string; warnings?: string[] }[]) => {
-      const id = activeCardId.current;
-      if (!id) return;
-      const card = cardsRef.current.get(id);
-      if (!card) return;
-      const next = withShots(card, docs);
-      cardsRef.current.set(id, next);
-      setMsgs((list) => {
-        if (!list.some((msg) => msg.id === id)) {
-          return [...list, { id, role: "bot", text: "", dashboard: next }];
-        }
-        return list.map((msg) =>
-          msg.id === id && msg.role === "bot" ? { ...msg, dashboard: next } : msg,
-        );
-      });
-      const note = captureWarning(docs);
-      showToast(note || DASHBOARD_SHOT_TOAST, note ? 5000 : 2800);
-    },
-    [setMsgs, showToast],
-  );
-
-  const openDashboardRead = useCallback((title: string, text: string) => {
-    const body = text.trim();
-    if (!body) return;
-    setDashboardRead({ title: title.trim() || "Данные дашборда", text: body });
-  }, []);
-
-  const openAttached = useCallback(
-    (draft: SourceDraft | SourceAttachment) => {
-      if (isDashboardSource(draft.text || "")) {
-        openDashboardRead(draft.title || draft.fileName || "Данные дашборда", draft.text);
-        return;
-      }
-      setSourceReadLive(false);
-      setSourceReadAt(0);
-      setSourceReadDocs(docsForSourceModal(draft));
-    },
-    [openDashboardRead],
-  );
-
-  const saveSourceRead = useCallback(
-    (index: number, text: string) => {
-      const current = sourceReadDocs?.[index];
-      if (!current) return;
-      const nextText = text.replace(/\r\n/g, "\n");
-      const parts = sourceDraft ? sourceParts(sourceDraft) : [];
-      let partIndex = sourceReadLive && parts[index] ? index : -1;
-      if (partIndex < 0) {
-        partIndex = parts.findIndex(
-          (part) =>
-            (current.ingestId && part.ingestId === current.ingestId) ||
-            (part.name === (current.fileName || current.title) &&
-              part.text === current.text),
-        );
-      }
-      if (partIndex < 0) {
-        partIndex = parts.findIndex((part) =>
-          current.ingestId
-            ? part.ingestId === current.ingestId
-            : part.name === (current.fileName || current.title),
-        );
-      }
-      if (sourceDraft && partIndex >= 0) {
-        setSourceDraft(replaceSourcePartText(sourceDraft, partIndex, nextText));
-        showToast("Текст документа обновлён", 2000);
-      } else {
-        showToast("Текст в сообщении обновлён", 2200);
-      }
-      setSourceReadDocs((docs) =>
-        docs
-          ? docs.map((doc, i) =>
-              i === index ? { ...doc, text: nextText, sourceEdited: true } : doc,
-            )
-          : docs,
-      );
-      const same = (doc: SourceAttachment) =>
-        (current.ingestId && doc.ingestId === current.ingestId) ||
-        ((doc.fileName || doc.title) === (current.fileName || current.title) &&
-          doc.text === current.text);
-      setMsgs((list) =>
-        list.map((msg) => {
-          if (msg.role !== "user") return msg;
-          let changed = false;
-          const attachments = msg.attachments?.map((doc) => {
-            if (!same(doc)) return doc;
-            changed = true;
-            return { ...doc, text: nextText, sourceEdited: true as const };
-          });
-          const attachment =
-            msg.attachment && same(msg.attachment)
-              ? { ...msg.attachment, text: nextText, sourceEdited: true as const }
-              : msg.attachment;
-          if (msg.attachment && attachment !== msg.attachment) changed = true;
-          if (!changed) return msg;
-          return { ...msg, attachments, attachment };
-        }),
-      );
-    },
-    [setMsgs, showToast, sourceDraft, sourceReadDocs, sourceReadLive],
-  );
-
-  const openDashboardCard = useCallback((id: string) => {
-    const found = msgs.find((msg) => msg.id === id && msg.role === "bot");
-    const fromMsg = found?.role === "bot" ? found.dashboard : undefined;
-    const card = cardsRef.current.get(id) || fromMsg;
-    if (!card) return;
-    cardsRef.current.set(id, card);
-    activeCardId.current = id;
-    if (card.viewer.includes("/open")) {
-      setPhraseViewer(card.viewer);
-      setDashboardOpen(true);
-      return;
-    }
-    const saved = card.shots.filter((shot) => shot.markdown.trim());
-    if (saved.length && !(card.mrt || "").trim()) {
-      openDashboardRead(shotsTitle(saved), shotsSource(saved));
-      return;
-    }
-    const known = (card.mrt || "").trim();
-    void (async () => {
-      let mrt = known;
-      if (!mrt) {
-        try {
-          const listed = await dashboardApi.list();
-          const body = listed.ok ? await listed.json() : null;
-          const rows = Array.isArray(body?.dashboards) ? body.dashboards : [];
-          mrt = matchDashboardFile(card.shots, rows);
-        } catch {
-          mrt = "";
-        }
-      }
-      if (!mrt) {
-        setPhraseViewer(null);
-        setDashboardOpen(true);
-        return;
-      }
-      try {
-        const res = await dashboardApi.open(mrt);
-        const opened = res.ok ? await res.json() : null;
-        const viewer = typeof opened?.viewer === "string" ? opened.viewer : "";
-        if (!viewer.includes("/open")) {
-          setPhraseViewer(null);
-          setDashboardOpen(true);
-          return;
-        }
-        putCard(id, { ...card, mrt, viewer });
-        setPhraseViewer(viewer);
-        setDashboardOpen(true);
-      } catch {
-        setPhraseViewer(null);
-        setDashboardOpen(true);
-      }
-    })();
-  }, [msgs, putCard]);
-
-  const openFreshDashboard = useCallback(() => {
-    const id = uid();
-    const existing =
-      sourceDraft?.text && isDashboardSource(sourceDraft.text)
-        ? dashboardCardFromSource(sourceDraft.text)
-        : null;
-    const card: DashboardCard = existing
-      ? { ...existing, viewer: "" }
-      : {
-          viewer: "",
-          filters: {},
-          shots: [],
-          analyzed: 0,
-        };
-    cardsRef.current.set(id, card);
-    activeCardId.current = id;
-    setPhraseViewer(null);
-    setDashboardOpen(true);
-  }, [sourceDraft]);
-
-  const sendFromComposer = useCallback(async () => {
-    const text = chat.trim();
-    const hasAttachedSource = Boolean(
-      file ||
-        sourceDraft?.text ||
-        msgs.some(
-          (msg) => msg.role === "bot" && Boolean(msg.result?.run_id || msg.dashboard),
-        ),
-    );
-    const explicitlyWantsDashboard =
-      /\b(?:открой|покажи|загрузи|выбери|переключи|сбрось|обнови)\b[^.?!\n]{0,40}\b(?:дашборд|стимул|фильтр)/i.test(
-        text,
-      ) || /^(?:дашборд|стимул)\b/i.test(text);
-    if (
-      !FEATURES.enableBi ||
-      !text ||
-      dashboardOpen ||
-      (hasAttachedSource && !explicitlyWantsDashboard)
-    ) {
-      void send();
-      return;
-    }
-    const userId = uid();
-    const botId = uid();
-    // Same setter as send() — phrase rollback + send must chain on React state.
-    setMsgsRouted((list) => [
-      ...list,
-      { id: userId, role: "user", text },
-      { id: botId, role: "bot", text: "", pending: true, waitLabel: "Отвечаю…" },
-    ]);
-    setChat("");
-    let body: unknown = null;
-    let ok = false;
-    try {
-      const res = await dashboardApi.phrase(text);
-      body = await res.json().catch(() => null);
-      ok = res.ok;
-    } catch {
-      setMsgsRouted((list) => list.filter((msg) => msg.id !== userId && msg.id !== botId));
-      void send(text);
-      return;
-    }
-    const route = phraseRoute(ok, body);
-    if (route === "send") {
-      setMsgsRouted((list) => list.filter((msg) => msg.id !== userId && msg.id !== botId));
-      void send(text);
-      return;
-    }
-    const missed = phraseMiss(body);
-    if (missed) {
-      setMsgsRouted((list) =>
-        list.map((msg) =>
-          msg.id === botId && msg.role === "bot"
-            ? { ...msg, pending: false, waitLabel: undefined, text: missed }
-            : msg,
-        ),
-      );
-      return;
-    }
-    const plan = phrasePlan(body);
-    if (!plan) {
-      setMsgsRouted((list) => list.filter((msg) => msg.id !== userId && msg.id !== botId));
-      void send(text);
-      return;
-    }
-    const card: DashboardCard = {
-      viewer: plan.viewer,
-      ...(plan.mrt ? { mrt: plan.mrt } : {}),
-      filters: plan.filters,
-      shots: [],
-      analyzed: 0,
-    };
-    cardsRef.current.set(botId, card);
-    setMsgsRouted((list) =>
-      list.map((msg) =>
-        msg.id === botId && msg.role === "bot"
-          ? {
-              ...msg,
-              pending: false,
-              waitLabel: undefined,
-              text: plan.reply,
-              dashboard: card,
-            }
-          : msg,
-      ),
-    );
-  }, [chat, dashboardOpen, file, msgs, send, setChat, setMsgsRouted, sourceDraft?.text]);
+  const {
+    sourceReadDocs,
+    sourceReadAt,
+    openAttached,
+    openPlaque,
+    openFromRail,
+    saveSourceRead,
+    closeSourceRead,
+  } = useSourceModal({
+    sourceDraft,
+    setSourceDraft,
+    setMsgs,
+    showToast,
+    onOpenDashboardText: openDashboardRead,
+  });
 
   const { capturePastedSource, ingestFiles, onDrop } = useSourceIngest({
     setFile,
@@ -870,44 +541,10 @@ export default function App() {
     showToast,
   });
 
-  // Drop overlay used to stick after Esc / window leave / in-app slide drags:
-  // dragover set `drag`, but dragleave only cleared when target===root.
-  useEffect(() => {
-    if (!drag) return;
-    let lastOver = performance.now();
-    const markOver = () => {
-      lastOver = performance.now();
-    };
-    const clear = () => setDrag(false);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") clear();
-    };
-    // No dragover ≈ half a second → overlay is stuck; clear without reload.
-    const watchdog = window.setInterval(() => {
-      if (performance.now() - lastOver > 500) clear();
-    }, 250);
-    window.addEventListener("dragover", markOver, true);
-    window.addEventListener("dragend", clear, true);
-    window.addEventListener("drop", clear, true);
-    window.addEventListener("blur", clear);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.clearInterval(watchdog);
-      window.removeEventListener("dragover", markOver, true);
-      window.removeEventListener("dragend", clear, true);
-      window.removeEventListener("drop", clear, true);
-      window.removeEventListener("blur", clear);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [drag]);
+  useWindowDropWatchdog(drag, setDrag);
 
   const plaques =
     sourceDraft && !plaqueDismissed ? composerPlaques(sourceDraft) : [];
-  const openCardMsg = msgs.find(
-    (msg) => msg.id === activeCardId.current && msg.role === "bot",
-  );
-  const openDashboardShots =
-    openCardMsg?.role === "bot" ? openCardMsg.dashboard?.shots.length || 0 : 0;
 
   const pendingBot = msgs.find((m) => m.role === "bot" && m.pending);
   const thinkingLabel =
@@ -1214,14 +851,7 @@ export default function App() {
                   onRemovePhoto={(i) =>
                     setAttachPhotos((list) => list.filter((_, j) => j !== i))
                   }
-                  onOpenPlaque={(index) => {
-                    if (!sourceDraft) return;
-                    const packed = ensureSourceParts(sourceDraft) ?? sourceDraft;
-                    if (!sourceParts(packed)[index]) return;
-                    setSourceReadLive(true);
-                    setSourceReadAt(index);
-                    setSourceReadDocs(docsForSourceModal(packed));
-                  }}
+                  onOpenPlaque={openPlaque}
                   onDismissPlaque={(index) => {
                     if (!sourceDraft) return;
                     const next = dropSourcePart(sourceDraft, index);
@@ -1239,355 +869,73 @@ export default function App() {
                   <DashboardPickModal
                     onClose={closeDashboard}
                     onShot={onDashboardShot}
-                    shotCount={openDashboardShots}
-                    shots={
-                      activeCardId.current
-                        ? cardsRef.current.get(activeCardId.current)?.shots || []
-                        : []
-                    }
-                    onRemoveShot={(index) => {
-                      const id = activeCardId.current;
-                      const card = id ? cardsRef.current.get(id) : undefined;
-                      if (!id || !card) return;
-                      putCard(id, removeShotAt(card, index));
-                    }}
+                    shotCount={openDashboardShots.length}
+                    shots={openDashboardShots}
+                    onRemoveShot={removeActiveShot}
                     viewerUrl={phraseViewer}
-                    onOpened={(url, mrt) => {
-                      const id = activeCardId.current;
-                      const card = id ? cardsRef.current.get(id) : undefined;
-                      if (!id || !card) return;
-                      putCard(id, { ...card, viewer: url, mrt: mrt || card.mrt });
-                    }}
+                    onOpened={setActiveViewer}
                   />
                 ) : null}
               </div>
 
               {railArtifact && (
-              <ArtifactRail
-                key="artifact-rail"
-                artifact={railArtifact}
-                closing={railExiting}
-                onClosed={finishArtifactClose}
-                report={
-                  activeReport
-                    ? {
-                        preview: activeReport.preview,
-                        downloads: activeReport.downloads,
-                        runId: activeReport.run_id,
-                        warnings: activeReport.warnings,
-                        diagrams: activeReport.diagrams,
-                        slidesStatus: activeReport.slides_status,
-                        slidesStage: activeReport.slides_stage,
-                        slidesError: activeReport.slides_error,
-                        slidePngs: activeReport.slide_pngs,
-                        deck: activeReport.deck,
-                        deckPdfMode: activeReport.deck_pdf_mode,
-                        outputMode: activeReport.output_mode,
-                        onDeckUpdated: (deck, pngs, extras) => {
-                          if (!activeReportMsg || activeReportMsg.role !== "bot")
-                            return;
-                          const mid = activeReportMsg.id;
-                          setMsgs((m) =>
-                            m.map((msg) => {
-                              if (msg.id !== mid || msg.role !== "bot" || !msg.result)
-                                return msg;
-                              return {
-                                ...msg,
-                                result: {
-                                  ...msg.result,
-                                  deck,
-                                  slide_pngs: pngs,
-                                  slides_status: "ok",
-                                  downloads: {
-                                    ...(msg.result.downloads || {}),
-                                    ...(extras?.downloads || {}),
-                                  },
-                                  ...(extras?.diagrams
-                                    ? { diagrams: extras.diagrams }
-                                    : {}),
-                                },
-                              };
-                            }),
-                          );
-                        },
-                      }
-                    : null
-                }
-                sourceText={railSourceText}
-                sourceTitle={railSourceTitle}
-                sourceAttachment={reportSourceAttachment}
-                sourceDocs={reportSourceDocs}
-                onOpenSourceDoc={(docs, index) => {
-                  setSourceReadLive(false);
-                  setSourceReadAt(index);
-                  setSourceReadDocs(docs);
-                }}
-                sourceEditable={
-                  Boolean(sourceDraft) &&
-                  railArtifact.kind !== "intent" &&
-                  sourceDraft?.viewMode !== "document"
-                }
-                onSourceTextChange={(next) => {
-                  setSourceDraft((d) =>
-                    d && d.viewMode !== "document" ? { ...d, text: next } : d,
-                  );
-                  setActiveArtifact((a) =>
-                    a?.kind === "source" && a.viewMode !== "document"
-                      ? { ...a, text: next }
-                      : a,
-                  );
-                }}
-                palettes={palettes}
-                catalogTypes={catalog}
-                defaultPalette={chartPalette}
-                editingFigureId={
-                  railArtifact.kind === "report" &&
-                  editBusy?.msgId === railArtifact.msgId
-                    ? editBusy.figureId
-                    : null
-                }
-                editError={
-                  railArtifact.kind === "report" &&
-                  editError?.msgId === railArtifact.msgId
-                    ? editError.message
-                    : null
-                }
-                editErrorFigureId={
-                  railArtifact.kind === "report" &&
-                  editError?.msgId === railArtifact.msgId
-                    ? editError.figureId
-                    : null
-                }
-                downloadsPulse={
-                  railArtifact.kind === "report" &&
-                  downloadsPulseMsgId === railArtifact.msgId
-                }
-                narrow={narrowRail}
-                widthPct={railWidthPct}
-                onWidthChange={setRailWidthPct}
-                onTab={setArtifactTab}
-                onSelectDiagram={
-                  railArtifact.kind === "report" ? selectDiagram : undefined
-                }
-                deckDownloadsBlocked={deckDocsDirty}
-                onDeckDownloadsBlockedChange={setDeckDocsDirty}
-                makingPresentation={
-                  activeReport?.slides_status === "queued" ||
-                  activeReport?.slides_status === "running" ||
-                  activeReport?.slides_status === "starting"
-                }
-                onClose={closeArtifact}
-                onEditCancel={() => {
-                  if (
-                    railArtifact.kind === "report" &&
-                    editError?.msgId === railArtifact.msgId
-                  ) {
-                    setEditError(null);
-                  }
-                }}
-                onEditFigure={
-                  railArtifact.kind === "report" && activeReport
-                    ? (req) =>
-                        editFigure(
-                          railArtifact.msgId,
-                          activeReport.run_id,
-                          req,
-                        )
-                    : undefined
-                }
-                onRecolorCharts={
-                  railArtifact.kind === "report" && activeReport
-                    ? (palette) =>
-                        recolorCharts(
-                          railArtifact.msgId,
-                          activeReport.run_id,
-                          palette,
-                        )
-                    : undefined
-                }
-                onEditImage={
-                  railArtifact.kind === "report" && activeReport
-                    ? (req) =>
-                        editImage(
-                          railArtifact.msgId,
-                          activeReport.run_id,
-                          req,
-                        )
-                    : undefined
-                }
-                onUploadFigure={
-                  railArtifact.kind === "report" &&
-                  activeReport &&
-                  activeReport.run_id
-                    ? (figureId, file, caption) =>
-                        uploadFigure(
-                          railArtifact.msgId,
-                          activeReport.run_id,
-                          figureId,
-                          file,
-                          caption,
-                        )
-                    : undefined
-                }
-                onDeleteFigure={
-                  railArtifact.kind === "report" &&
-                  activeReport &&
-                  activeReport.run_id
-                    ? (figureId) =>
-                        deleteFigure(
-                          railArtifact.msgId,
-                          activeReport.run_id,
-                          figureId,
-                        )
-                    : undefined
-                }
-                onEditTable={
-                  railArtifact.kind === "report" &&
-                  activeReport &&
-                  activeReport.run_id
-                    ? (req) =>
-                        editTable(
-                          railArtifact.msgId,
-                          activeReport.run_id,
-                          req,
-                        )
-                    : undefined
-                }
-                onEditParagraph={
-                  railArtifact.kind === "report" &&
-                  activeReport &&
-                  activeReport.run_id
-                    ? (req) =>
-                        editParagraph(
-                          railArtifact.msgId,
-                          activeReport.run_id,
-                          req,
-                        )
-                    : undefined
-                }
-                onInsertParagraph={
-                  railArtifact.kind === "report" &&
-                  activeReport &&
-                  activeReport.run_id
-                    ? (req) =>
-                        insertParagraph(
-                          railArtifact.msgId,
-                          activeReport.run_id,
-                          req,
-                        )
-                    : undefined
-                }
-                onInsertHeading={
-                  railArtifact.kind === "report" &&
-                  activeReport &&
-                  activeReport.run_id
-                    ? (req) =>
-                        insertHeading(
-                          railArtifact.msgId,
-                          activeReport.run_id,
-                          req,
-                        )
-                    : undefined
-                }
-                onEditHeading={
-                  railArtifact.kind === "report" &&
-                  activeReport &&
-                  activeReport.run_id
-                    ? (req) =>
-                        editHeading(
-                          railArtifact.msgId,
-                          activeReport.run_id,
-                          req,
-                        )
-                    : undefined
-                }
-                onEditTitle={
-                  railArtifact.kind === "report" &&
-                  activeReport &&
-                  activeReport.run_id
-                    ? (text) =>
-                        editTitle(
-                          railArtifact.msgId,
-                          activeReport.run_id,
-                          text,
-                        )
-                    : undefined
-                }
-                editHistory={editHistory}
-                onHistoryUndo={
-                  railArtifact.kind === "report" && activeReport?.run_id
-                    ? () =>
-                        undoEdit(railArtifact.msgId, activeReport.run_id)
-                    : undefined
-                }
-                onHistoryRedo={
-                  railArtifact.kind === "report" && activeReport?.run_id
-                    ? () =>
-                        redoEdit(railArtifact.msgId, activeReport.run_id)
-                    : undefined
-                }
-                onClearEditHistory={
-                  activeReport?.run_id
-                    ? () => clearEditHistory(activeReport.run_id)
-                    : undefined
-                }
-                onEditHistory={setEditHistory}
-                reportEditMode={reportEditMode}
-                finishReportEditBusy={finishEditBusy}
-                onReportEditModeChange={setReportEditMode}
-                onFinishReportEdit={
-                  railArtifact.kind === "report" && activeReport?.run_id
-                    ? async () => {
-                        setFinishEditBusy(true);
-                        try {
-                          const ok = await finishEditSession(
-                            railArtifact.msgId,
-                            activeReport.run_id,
-                            editHistory,
-                          );
-                          if (ok) setReportEditMode(false);
-                        } finally {
-                          setFinishEditBusy(false);
-                        }
-                      }
-                    : undefined
-                }
-                onDiscardReportEdits={
-                  railArtifact.kind === "report" && activeReport?.run_id
-                    ? () =>
-                        discardEdits(railArtifact.msgId, activeReport.run_id)
-                    : undefined
-                }
-                onEditList={
-                  railArtifact.kind === "report" &&
-                  activeReport &&
-                  activeReport.run_id
-                    ? (req) =>
-                        editList(
-                          railArtifact.msgId,
-                          activeReport.run_id,
-                          req,
-                        )
-                    : undefined
-                }
-                onDiagramsUpdated={
-                  railArtifact.kind === "report" &&
-                  activeReportMsg?.role === "bot"
-                    ? (diagrams, meta) =>
-                        applyDiagramsUpdate({
-                          msgId: activeReportMsg.id,
-                          runId: activeReportMsg.result?.run_id,
-                          diagrams,
-                          meta,
-                          setMsgs,
-                          setActiveArtifact,
-                          setUndoOffer,
-                          rememberRun,
-                          showToast,
-                        })
-                    : undefined
-                }
-              />
+                <ArtifactRailContainer
+                  railArtifact={railArtifact}
+                  railExiting={railExiting}
+                  finishArtifactClose={finishArtifactClose}
+                  activeReportMsg={activeReportMsg}
+                  activeReport={activeReport}
+                  sourceDraft={sourceDraft}
+                  setSourceDraft={setSourceDraft}
+                  setActiveArtifact={setActiveArtifact}
+                  setMsgs={setMsgs}
+                  railSourceText={railSourceText}
+                  railSourceTitle={railSourceTitle}
+                  reportSourceAttachment={reportSourceAttachment}
+                  reportSourceDocs={reportSourceDocs}
+                  onOpenSourceDoc={openFromRail}
+                  palettes={palettes}
+                  catalogTypes={catalog}
+                  chartPalette={chartPalette}
+                  editBusy={editBusy}
+                  editError={editError}
+                  setEditError={setEditError}
+                  downloadsPulseMsgId={downloadsPulseMsgId}
+                  narrowRail={narrowRail}
+                  railWidthPct={railWidthPct}
+                  setRailWidthPct={setRailWidthPct}
+                  setArtifactTab={setArtifactTab}
+                  selectDiagram={selectDiagram}
+                  deckDocsDirty={deckDocsDirty}
+                  setDeckDocsDirty={setDeckDocsDirty}
+                  closeArtifact={closeArtifact}
+                  editFigure={editFigure}
+                  recolorCharts={recolorCharts}
+                  editImage={editImage}
+                  uploadFigure={uploadFigure}
+                  deleteFigure={deleteFigure}
+                  editTable={editTable}
+                  editParagraph={editParagraph}
+                  insertParagraph={insertParagraph}
+                  insertHeading={insertHeading}
+                  editHeading={editHeading}
+                  editTitle={editTitle}
+                  editHistory={editHistory}
+                  undoEdit={undoEdit}
+                  redoEdit={redoEdit}
+                  clearEditHistory={clearEditHistory}
+                  setEditHistory={setEditHistory}
+                  reportEditMode={reportEditMode}
+                  finishEditBusy={finishEditBusy}
+                  setFinishEditBusy={setFinishEditBusy}
+                  setReportEditMode={setReportEditMode}
+                  finishEditSession={finishEditSession}
+                  discardEdits={discardEdits}
+                  editList={editList}
+                  setUndoOffer={setUndoOffer}
+                  rememberRun={rememberRun}
+                  setToast={setToast}
+                />
               )}
               {railCollapsed && !railArtifact && !narrowRail ? (
                 <button

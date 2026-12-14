@@ -2,7 +2,7 @@
 
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { diagramsApi, editsApi, runsApi, slidesApi } from "./api/endpoints";
+import { runsApi, slidesApi } from "./api/endpoints";
 import {
   ChartEditSheet,
   type ChartEditRequest,
@@ -13,16 +13,13 @@ import { redoChord, undoChord } from "./domain/undoChord";
 import { DeckGallery, type DeckGalleryItem } from "./DeckGallery";
 import type { DeckIR, DeckSlide } from "./deckTypes";
 import {
-  addedSlideIndex,
   bindSlidePngs,
   recallDeckPngMap,
   rememberDeckPngMap,
   retargetSlidePngs,
 } from "./domain/slideStrip";
 import { recallDeckPlace, rememberDeckPlace, type DeckPlace } from "./domain/deckPlace";
-import { slideIndexForUndoTarget } from "./domain/deckUndo";
 import {
-  parseEditHistory,
   shouldIgnoreDeckHotkey,
   type EditHistoryDesc,
 } from "./domain/reportEditMode";
@@ -31,11 +28,8 @@ import {
   type ImageEditRequest,
 } from "./ImageEditModal";
 import { useConfirm } from "./ConfirmModal";
-import {
-  chartNumberEditConfirm,
-  chartTypeAllowsEdit,
-  numberChangeFromEditError,
-} from "./domain/chartTypeFit";
+import { chartTypeAllowsEdit } from "./domain/chartTypeFit";
+import { useDeckMutations } from "./presentation/useDeckMutations";
 import { IconUndo, IconRedo } from "./icons";
 const DiagramVisualEditor = lazy(() =>
   import("./DiagramVisualEditor").then((m) => ({
@@ -332,216 +326,69 @@ export function PresentationPane({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [runId]);
 
-  const refreshSlidesNow = useCallback(async (): Promise<DeckIR | null> => {
-    const g = await slidesApi.get(runId);
-    const gBody = await g.json().catch(() => ({}));
-    if (!g.ok) return null;
-    const pngs = Array.isArray(gBody.slide_pngs)
-      ? (gBody.slide_pngs as string[])
-      : [];
-    const nextDeck =
-      gBody.deck && typeof gBody.deck === "object"
-        ? (gBody.deck as DeckIR)
-        : null;
-    if (nextDeck) setDeck(nextDeck);
-    if (gBody.charts && typeof gBody.charts === "object") {
-      setChartIndex(gBody.charts);
-    }
-    if (pngs.length || gBody.deck) {
-      const dl =
-        gBody.downloads && typeof gBody.downloads === "object"
-          ? (gBody.downloads as Record<string, string>)
-          : undefined;
-      onDeckUpdated?.(gBody.deck as DeckIR, pngs, {
-        downloads: dl,
-        diagrams,
-      });
-    }
-    if (gBody.undo) {
-      onEditHistory?.(
-        parseEditHistory(
-          gBody.undo as Parameters<typeof parseEditHistory>[0],
-        ),
-      );
-    }
-    setMediaVersion(Date.now());
-    return nextDeck;
-  }, [diagrams, onDeckUpdated, onEditHistory, runId]);
+  const closeMediaSheet = useCallback(() => {
+    setOpenMediaId(null);
+    setOpenMediaKind(null);
+    setChartPreview(null);
+    setImageUploadError(null);
+  }, []);
 
-  const jumpToUndoTarget = useCallback((deckNow: DeckIR | null, target: unknown) => {
-    const idx = slideIndexForUndoTarget(
-      deckNow?.slides,
-      typeof target === "string" ? target : "",
-    );
-    if (idx < 0) return;
-    setView("slide");
-    setDir(idx >= safeIdx ? 1 : -1);
-    setIdx(idx);
-  }, [safeIdx]);
+  const mediaSheetRef = useRef<HTMLDivElement | null>(null);
+  const inFlightPatchRef = useRef<Promise<void> | null>(null);
+  const openDiagram = diagrams.find((d) => d.id === openMediaId) || null;
 
-  const markDirty = useCallback(() => {
-    setDocsDirty(true);
-    onDocsDirtyChange?.(true);
-  }, [onDocsDirtyChange]);
-
-  const postDeckHistory = useCallback(
-    async (path: "undo" | "redo") => {
-      setSaveError(null);
-      try {
-        const r = await editsApi.undoOrRedo(runId, path, { rebuild: false });
-        const data = await r.json().catch(() => ({}));
-        if (!r.ok) {
-          throw new Error(
-            typeof data.detail === "string" ? data.detail : `${path} ${r.status}`,
-          );
-        }
-        const hist = parseEditHistory(
-          data.undo as Parameters<typeof parseEditHistory>[0],
-        );
-        onEditHistory?.(hist);
-        const action = path === "undo" ? data.undone : data.redone;
-        const target =
-          action && typeof action === "object"
-            ? (action as { target?: unknown }).target
-            : "";
-        // IR moved. PPTX stays until «Готово».
-        if (hist.canUndo || hist.canRedo) {
-          dirtyRef.current = true;
-          markDirty();
-        }
-        const next = await refreshSlidesNow();
-        jumpToUndoTarget(next, target);
-      } catch (err) {
-        setSaveError(err instanceof Error ? err.message : String(err));
-      }
-    },
-    [jumpToUndoTarget, markDirty, onEditHistory, refreshSlidesNow, runId],
-  );
-
-  const historyUndo = useCallback(async () => {
-    await postDeckHistory("undo");
-  }, [postDeckHistory]);
-
-  const historyRedo = useCallback(async () => {
-    await postDeckHistory("redo");
-  }, [postDeckHistory]);
-
-  // Safety net: rail opened with pptx downloads but empty twin/deck (old status).
-  useEffect(() => {
-    if (deckProp?.slides?.length) return;
-    if (status !== "ok" && slidePngs.length === 0) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const g = await slidesApi.get(runId);
-        const gBody = await g.json().catch(() => ({}));
-        if (cancelled || !g.ok) return;
-        const pngs = Array.isArray(gBody.slide_pngs)
-          ? (gBody.slide_pngs as string[])
-          : [];
-        if (gBody.deck) setDeck(gBody.deck as DeckIR);
-        if (gBody.charts && typeof gBody.charts === "object") {
-          setChartIndex(gBody.charts);
-        }
-        if (pngs.length || gBody.deck) {
-          onDeckUpdated?.(gBody.deck as DeckIR, pngs);
-        }
-      } catch {
-        /* keep empty */
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [runId, status, slidePngs.length, deckProp, onDeckUpdated]);
-
-  useEffect(() => {
-    const el = document.querySelector(
-      `.presentation-thumb:nth-child(${safeIdx + 1})`,
-    );
-    el?.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
-  }, [safeIdx]);
-
-  const go = useCallback(
-    (delta: number) => {
-      if (!n) return;
-      setDir(delta);
-      setIdx((i) => (i + delta + n) % n);
-    },
-    [n],
-  );
-
-  const waitPatchRebuild = useCallback(
-    async (optimisticDeck?: DeckIR) => {
-      if (optimisticDeck) setDeck(optimisticDeck);
-      let done = false;
-      for (let i = 0; i < 120; i++) {
-        await new Promise((res) => setTimeout(res, 500));
-        const g = await slidesApi.get(runId);
-        const gBody = await g.json().catch(() => ({}));
-        if (gBody.slides_status === "ok") {
-          const pngs = (gBody.slide_pngs as string[]) || [];
-          if (gBody.deck) setDeck(gBody.deck as DeckIR);
-          const dl =
-            gBody.downloads && typeof gBody.downloads === "object"
-              ? (gBody.downloads as Record<string, string>)
-              : undefined;
-          onDeckUpdated?.(gBody.deck as DeckIR, pngs, {
-            downloads: dl,
-            diagrams,
-          });
-          setMediaVersion(Date.now());
-          setSaveFlash(true);
-          window.setTimeout(() => setSaveFlash(false), 1600);
-          done = true;
-          break;
-        }
-        if (gBody.slides_status === "cancelled") {
-          throw new Error("Остановлено");
-        }
-        if (gBody.slides_status === "error") {
-          throw new Error(
-            String(gBody.slides_error || "Не удалось сохранить слайды"),
-          );
-        }
-      }
-      if (!done) {
-        throw new Error("Сохранение заняло слишком долго — попробуйте ещё раз");
-      }
-    },
-    [diagrams, onDeckUpdated, runId],
-  );
+  const {
+    imageUploading,
+    imageUploadError,
+    setImageUploadError,
+    historyUndo,
+    historyRedo,
+    flushDeckRebuild,
+    patchSlides,
+    submitChart,
+    submitImage,
+    submitImageUpload,
+    saveDiagram,
+    structureOp,
+  } = useDeckMutations({
+    runId,
+    deck,
+    setDeck,
+    slidePngs,
+    pngById,
+    pngKey,
+    setPngSession,
+    diagrams,
+    setDiagrams,
+    safeIdx,
+    setIdx,
+    setDir,
+    setView,
+    setEditing,
+    setSaving,
+    setSaveFlash,
+    setSaveError,
+    setDocsDirty,
+    dirtyRef,
+    inFlightPatchRef,
+    setChartIndex,
+    setMediaVersion,
+    openMediaId,
+    closeMediaSheet,
+    setDiagramError,
+    onDocsDirtyChange,
+    onDeckUpdated,
+    onEditHistory,
+    onEditFigure,
+    onEditImage,
+    confirm,
+  });
 
   useEffect(() => {
     if (downloadsBlocked) return;
     dirtyRef.current = false;
     setDocsDirty(false);
   }, [downloadsBlocked]);
-
-  const inFlightPatchRef = useRef<Promise<void> | null>(null);
-
-  const flushDeckRebuild = useCallback(async () => {
-    setSaving(true);
-    setSaveError(null);
-    try {
-      const r = await slidesApi.rebuild(runId);
-      const body = await r.json().catch(() => ({}));
-      if (!r.ok) {
-        throw new Error(
-          typeof body.detail === "string" ? body.detail : `rebuild ${r.status}`,
-        );
-      }
-      await waitPatchRebuild(body.deck as DeckIR | undefined);
-      dirtyRef.current = false;
-      setDocsDirty(false);
-      onDocsDirtyChange?.(false);
-    } catch (err) {
-      setSaveError(err instanceof Error ? err.message : String(err));
-      throw err;
-    } finally {
-      setSaving(false);
-    }
-  }, [onDocsDirtyChange, runId, waitPatchRebuild]);
 
   const leaveEdit = useCallback(async () => {
     try {
@@ -583,6 +430,15 @@ export function PresentationPane({
     setChartPreview(null);
     setEditing(false);
   }, [setEditing]);
+
+  const go = useCallback(
+    (delta: number) => {
+      if (!n) return;
+      setDir(delta);
+      setIdx((i) => (i + delta + n) % n);
+    },
+    [n],
+  );
 
   useEffect(() => {
     if (full) return;
@@ -669,51 +525,40 @@ export function PresentationPane({
     return () => window.removeEventListener("keydown", onKey);
   }, [full, go, editing, leaveEdit, stopEditing, historyUndo, historyRedo, setEditing, n]);
 
-  const patchSlides = useCallback(
-    async (slides: (Partial<DeckSlide> & { id: string })[]) => {
-      setSaveError(null);
-      const task = (async () => {
-        try {
-          const r = await slidesApi.updateIr(runId, { slides }, false);
-          const body = await r.json().catch(() => ({}));
-          if (!r.ok) {
-            throw new Error(
-              typeof body.detail === "string" ? body.detail : `patch ${r.status}`,
-            );
-          }
-          if (body.deck) {
-            const next = body.deck as DeckIR;
-            setDeck(next);
-            onDeckUpdated?.(next, slidePngs);
-          }
-          if (body.undo) {
-            onEditHistory?.(
-              parseEditHistory(
-                body.undo as Parameters<typeof parseEditHistory>[0],
-              ),
-            );
-          }
-          dirtyRef.current = true;
-          markDirty();
-        } catch (err) {
-          setSaveError(err instanceof Error ? err.message : String(err));
-          // Server rejected the shape (or the write failed). Drop the
-          // optimistic table/text so the slide matches deck.json.
-          await refreshSlidesNow();
+  useEffect(() => {
+    if (deckProp?.slides?.length) return;
+    if (status !== "ok" && slidePngs.length === 0) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const g = await slidesApi.get(runId);
+        const gBody = await g.json().catch(() => ({}));
+        if (cancelled || !g.ok) return;
+        const pngs = Array.isArray(gBody.slide_pngs)
+          ? (gBody.slide_pngs as string[])
+          : [];
+        if (gBody.deck) setDeck(gBody.deck as DeckIR);
+        if (gBody.charts && typeof gBody.charts === "object") {
+          setChartIndex(gBody.charts);
         }
-      })();
-      inFlightPatchRef.current = task;
-      await task;
-      if (inFlightPatchRef.current === task) {
-        inFlightPatchRef.current = null;
+        if (pngs.length || gBody.deck) {
+          onDeckUpdated?.(gBody.deck as DeckIR, pngs);
+        }
+      } catch {
+        /* keep empty */
       }
-    },
-    [markDirty, onDeckUpdated, onEditHistory, refreshSlidesNow, runId, slidePngs],
-  );
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [runId, status, slidePngs.length, deckProp, onDeckUpdated]);
 
-  const mediaSheetRef = useRef<HTMLDivElement | null>(null);
-  const [imageUploading, setImageUploading] = useState(false);
-  const [imageUploadError, setImageUploadError] = useState<string | null>(null);
+  useEffect(() => {
+    const el = document.querySelector(
+      `.presentation-thumb:nth-child(${safeIdx + 1})`,
+    );
+    el?.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
+  }, [safeIdx]);
 
   useEffect(() => {
     if (openMediaId && mediaSheetRef.current) {
@@ -737,172 +582,12 @@ export function PresentationPane({
       setImageUploadError(null);
       if (kind === "diagram") setDiagramError(null);
     },
-    [chartIndex],
+    [chartIndex, setImageUploadError],
   );
 
   const handleDiagramZoom = useCallback((dia: DiagramInfo) => {
     setZoomDiagram(dia);
   }, []);
-
-  const closeMediaSheet = useCallback(() => {
-    setOpenMediaId(null);
-    setOpenMediaKind(null);
-    setChartPreview(null);
-    setImageUploadError(null);
-  }, []);
-
-  const submitChart = useCallback(
-    async (req: ChartEditRequest) => {
-      if (onEditFigure) {
-        const ok = await onEditFigure(req);
-        if (ok) {
-          setMediaVersion((v) => v + 1);
-          await refreshSlidesNow();
-          closeMediaSheet();
-        }
-        return;
-      }
-      setSaving(true);
-      setSaveError(null);
-      try {
-        let accepted = req.acceptedHtml || "";
-        for (let attempt = 0; attempt < 2; attempt++) {
-          const res = await editsApi.chartEdit(runId, req.figureId, {
-            chart_type: req.chartType,
-            palette: req.palette,
-            style: req.styleNotes,
-            accepted_html: accepted,
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok) {
-            const changed =
-              attempt === 0
-                ? numberChangeFromEditError({ detail: data.detail })
-                : null;
-            if (changed) {
-              const ask = chartNumberEditConfirm(changed.message);
-              const ok = ask ? await confirm(ask) : false;
-              if (!ok) return;
-              accepted = changed.html;
-              continue;
-            }
-            const detail = data.detail;
-            const message =
-              typeof detail === "string"
-                ? detail
-                : detail && typeof detail === "object" && typeof detail.message === "string"
-                  ? detail.message
-                  : `chart edit ${res.status}`;
-            throw new Error(message);
-          }
-          if (data.undo) {
-            onEditHistory?.(
-              parseEditHistory(
-                data.undo as Parameters<typeof parseEditHistory>[0],
-              ),
-            );
-          }
-          setMediaVersion(Date.now());
-          await refreshSlidesNow();
-          closeMediaSheet();
-          return;
-        }
-      } catch (err) {
-        setSaveError(err instanceof Error ? err.message : String(err));
-      } finally {
-        setSaving(false);
-      }
-    },
-    [closeMediaSheet, confirm, onEditFigure, onEditHistory, refreshSlidesNow, runId],
-  );
-
-  const submitImage = useCallback(
-    async (req: ImageEditRequest) => {
-      if (onEditImage) {
-        const ok = await onEditImage(req);
-        if (ok) {
-          setMediaVersion((v) => v + 1);
-          await refreshSlidesNow();
-          closeMediaSheet();
-        }
-        return;
-      }
-      setSaving(true);
-      setSaveError(null);
-      try {
-        const res = await editsApi.figureEdit(runId, req.figureId, {
-          mode: req.mode,
-          prompt: req.prompt,
-          caption: req.caption,
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          throw new Error(
-            typeof data.detail === "string"
-              ? data.detail
-              : `image edit ${res.status}`,
-          );
-        }
-        if (data.undo) {
-          onEditHistory?.(
-            parseEditHistory(
-              data.undo as Parameters<typeof parseEditHistory>[0],
-            ),
-          );
-        }
-        setMediaVersion(Date.now());
-        await refreshSlidesNow();
-        closeMediaSheet();
-      } catch (err) {
-        setSaveError(err instanceof Error ? err.message : String(err));
-      } finally {
-        setSaving(false);
-      }
-    },
-    [closeMediaSheet, onEditHistory, onEditImage, refreshSlidesNow, runId],
-  );
-
-  const submitImageUpload = useCallback(
-    async (file: File, caption?: string) => {
-      if (!openMediaId) return;
-      setImageUploading(true);
-      setImageUploadError(null);
-      try {
-        const form = new FormData();
-        form.append("image", file);
-        form.append("file", file);
-        if (caption) {
-          form.append("caption", caption);
-        }
-        const res = await editsApi.figureUpload(runId, openMediaId, form);
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          throw new Error(
-            typeof data.detail === "string"
-              ? data.detail
-              : `upload failed (${res.status})`,
-          );
-        }
-        if (data.undo) {
-          onEditHistory?.(
-            parseEditHistory(
-              data.undo as Parameters<typeof parseEditHistory>[0],
-            ),
-          );
-        }
-        setMediaVersion(Date.now());
-        await refreshSlidesNow();
-        closeMediaSheet();
-      } catch (err) {
-        setImageUploadError(err instanceof Error ? err.message : String(err));
-      } finally {
-        setImageUploading(false);
-      }
-    },
-    [closeMediaSheet, onEditHistory, openMediaId, refreshSlidesNow, runId],
-  );
-
-  const openDiagram = diagrams.find((d) => d.id === openMediaId) || null;
 
   useEffect(() => {
     if (openMediaKind !== "diagram" || !openMediaId || openDiagram) return;
@@ -921,119 +606,6 @@ export function PresentationPane({
       cancelled = true;
     };
   }, [openDiagram, openMediaId, openMediaKind, runId]);
-
-  const saveDiagram = useCallback(
-    async (mermaid: string, title: string) => {
-      if (!openMediaId) return;
-      setSaving(true);
-      setDiagramError(null);
-      setSaveError(null);
-      try {
-        const res = await diagramsApi.edit(runId, openMediaId, { mermaid, title });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          throw new Error(
-            typeof data.detail === "string" ? data.detail : `edit ${res.status}`,
-          );
-        }
-        if (data.diagram && typeof data.diagram === "object") {
-          const saved = data.diagram as DiagramResult;
-          setDiagrams((prev) => {
-            const rest = prev.filter((d) => d.id !== saved.id);
-            return [...rest, saved];
-          });
-        }
-        if (data.undo) {
-          onEditHistory?.(
-            parseEditHistory(
-              data.undo as Parameters<typeof parseEditHistory>[0],
-            ),
-          );
-        }
-        dirtyRef.current = true;
-        markDirty();
-        closeMediaSheet();
-      } catch (err) {
-        setDiagramError(err instanceof Error ? err.message : String(err));
-      } finally {
-        setSaving(false);
-      }
-    },
-    [closeMediaSheet, markDirty, onEditHistory, openMediaId, runId],
-  );
-
-  const structureOp = useCallback(
-    async (payload: {
-      op: "reorder" | "duplicate" | "delete" | "insert";
-      id?: string;
-      order?: string[];
-      layout?: string;
-    }) => {
-      if (!deck?.slides?.length) {
-        setSaveError("Нет данных презентации — соберите презентацию");
-        return;
-      }
-      const before = deck.slides;
-      setSaveError(null);
-      try {
-        const r = await slidesApi.updateStructure(runId, payload, false);
-        const body = await r.json().catch(() => ({}));
-        if (!r.ok) {
-          throw new Error(
-            typeof body.detail === "string"
-              ? body.detail
-              : `structure ${r.status}`,
-          );
-        }
-        const next = body.deck as DeckIR | undefined;
-        if (next?.slides) {
-          setDeck(next);
-          setPngSession({
-            key: pngKey,
-            map: retargetSlidePngs(pngById, before, next.slides, payload.op),
-          });
-          onDeckUpdated?.(next, slidePngs);
-          if (payload.op === "delete") {
-            setIdx((i) => Math.min(i, Math.max(0, next.slides.length - 1)));
-            setView("slide");
-          }
-          if (payload.op === "duplicate" || payload.op === "insert") {
-            const at = addedSlideIndex(before, next.slides);
-            if (at >= 0) {
-              setIdx(at);
-              setView("slide");
-              if (payload.op === "insert") setEditing(true);
-            }
-          }
-        }
-        if (body.undo) {
-          onEditHistory?.(
-            parseEditHistory(
-              body.undo as Parameters<typeof parseEditHistory>[0],
-            ),
-          );
-        }
-        dirtyRef.current = true;
-        markDirty();
-      } catch (err) {
-        setPngSession(null);
-        setSaveError(err instanceof Error ? err.message : String(err));
-        await refreshSlidesNow();
-      }
-    },
-    [
-      deck,
-      markDirty,
-      onDeckUpdated,
-      onEditHistory,
-      pngById,
-      pngKey,
-      refreshSlidesNow,
-      runId,
-      setEditing,
-      slidePngs,
-    ],
-  );
 
   const onReorderIndices = useCallback(
     (from: number, to: number) => {
