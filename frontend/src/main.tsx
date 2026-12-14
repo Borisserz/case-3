@@ -10,7 +10,7 @@ import "./styles/shell.css";
 import "./styles/chat.css";
 import "./styles/chat-thinking.css";
 import "./styles/chat-diagrams.css";
-import "./styles/chat-charts-qa.css";
+import "./styles/chat-charts.css";
 import "./styles/composer.css";
 import "./styles/deck.css";
 import "./styles/rail.css";
