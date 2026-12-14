@@ -32,7 +32,6 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve(root, "index.html"),
-        diagramEditorQa: resolve(root, "diagram-editor-qa.html"),
       },
     },
   },

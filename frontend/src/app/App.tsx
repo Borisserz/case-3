@@ -2,7 +2,6 @@
 
 /* premium-home-bust */
 import {
-  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -45,7 +44,6 @@ import { uid } from "../domain/runHelpers";
 import { loadOpenChat } from "../domain/openChat";
 import { carriedArtifactId, memoryStripLine } from "../domain/memoryStrip";
 import { ChatMessages } from "../ChatMessages";
-import { ChartsQa } from "../lazyChartsQa";
 import { IconHelp, IconPanelRight } from "../icons";
 import { useLiberEdits } from "./useLiberEdits";
 import { useMakePresentation } from "./useMakePresentation";
@@ -92,7 +90,6 @@ import { starterPromptForStructure } from "../deckTemplates";
 import { HelpModal } from "../HelpModal";
 import { SettingsModal } from "../SettingsModal";
 import { Sidebar } from "../Sidebar";
-import { useLiberDevPreviews } from "../useLiberDevPreviews";
 
 export default function App() {
   const [health, setHealth] = useState<Health | null>(null);
@@ -386,13 +383,6 @@ export default function App() {
     chatRef,
     stickBottom,
     setHasStoredReport,
-  });
-
-  useLiberDevPreviews({
-    setMsgs,
-    setBusy,
-    setSourceDraft,
-    setActiveArtifact,
   });
 
   const {
@@ -994,15 +984,6 @@ export default function App() {
     return [];
   }, [railArtifact, msgs]);
   const reportSourceAttachment = reportSourceDocs[0] ?? null;
-
-  // Visual QA all chart types: http://127.0.0.1:5173/?preview=charts-qa
-  if (/preview=charts-qa/.test(window.location.search)) {
-    return (
-      <Suspense fallback={<div className="app chat-app">Charts QA…</div>}>
-        <ChartsQa />
-      </Suspense>
-    );
-  }
 
   return (
     <ConfirmProvider>

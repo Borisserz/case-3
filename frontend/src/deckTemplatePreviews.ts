@@ -554,7 +554,7 @@ export function previewSlidesFor(structureId: string): PreviewSlide[] {
   return TEMPLATE_PREVIEW_SLIDES[structureId] || TEMPLATE_PREVIEW_SLIDES.board_update;
 }
 
-/** Must match PNG count under web/public/deck/previews/{id}/ (else broken ? thumbs). */
+/** Must match WebP count under public/deck/previews/{id}/ (else broken ? thumbs). */
 export const PREMIUM_PREVIEW_COUNTS: Record<string, number> = {
   council: 15,
   quarter: 15,
@@ -567,7 +567,7 @@ export const PREMIUM_PREVIEW_COUNTS: Record<string, number> = {
 };
 
 /** Bust browser cache when Liber twins are re-rendered. */
-const PREVIEW_CACHE_BUST = "20261106-all11-premium";
+const PREVIEW_CACHE_BUST = "20261214-webp";
 
 /** Real rendered frames (Liber smoke or Julius-ref raster). Prefer over CSS mocks. */
 export function previewPngUrls(structureId: string): string[] {
@@ -576,7 +576,7 @@ export function previewPngUrls(structureId: string): string[] {
   const n = PREMIUM_PREVIEW_COUNTS[id] ?? 6;
   return Array.from({ length: n }, (_, i) => i + 1).map(
     (k) =>
-      `/deck/previews/${id}/${String(k).padStart(2, "0")}.png?v=${PREVIEW_CACHE_BUST}`,
+      `/deck/previews/${id}/${String(k).padStart(2, "0")}.webp?v=${PREVIEW_CACHE_BUST}`,
   );
 }
 
