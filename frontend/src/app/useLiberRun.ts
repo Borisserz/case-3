@@ -7,21 +7,17 @@ import type {
   SetStateAction,
 } from "react";
 import { useCallback, useRef } from "react";
-import { runsApi, slidesApi } from "../api/endpoints";
-import { openRunEvents } from "../api/runEvents";
+import { runsApi } from "../api/endpoints";
 import { openSummaryStream } from "../api/summaryStream";
 import { FEATURES } from "../config/features";
 import { runMockTurn } from "./runMockTurn";
+import { handleReviseOrPhotoResponse } from "./runReviseTurn";
+import { waitForRunLiveEvents } from "./runLiveEvents";
 import { fetchFinalRunStatus, pollRunUntilDone } from "./runStreamWatchers";
 import { createStreamPacer } from "../domain/streamPacer";
 import {
-  craftParentId,
-  formatCraftRecap,
-  hydrateCraftFromSteps,
   upsertCraftFilm,
-  upsertCraftSubstep,
   type CraftFilmFrame,
-  type CraftStepLogEntry,
 } from "../domain/craftSteps";
 import { cancelIfStopPressed } from "../domain/stopRun";
 import { userIntentForRun } from "../domain/userIntent";
@@ -32,7 +28,6 @@ import {
   asString,
   effectiveThinkingMode,
   formatApiDetailError,
-  isRunInFlight,
   provisionalSessionTitle,
   PROVISIONAL_CHAT_TITLE,
   reportLeadText,
@@ -41,19 +36,12 @@ import {
   rollbackOptimisticRun,
   RunFailedError,
   slidesJobInFlight,
-  pipelineWatchKind,
   uid,
 } from "../domain/runHelpers";
 import { loadCarriedRun } from "../domain/carriedRun";
 import { detachSourceAfterSend } from "../domain/sourcePlaque";
 import { attachmentsFromDraft } from "../domain/sourcePack";
 import { priorRunIdFromMessages } from "../domain/priorRun";
-import {
-  offersNewChat,
-  refreshRevisedArtifact,
-  refreshSteps,
-  reviseChatStaysText,
-} from "../domain/reviseRefresh";
 import {
   saveUserTurn,
   shouldKeepInHistory,
@@ -66,7 +54,7 @@ import type {
   SourceAttachment,
   SourceDraft,
 } from "../domain/liberTypes";
-import { slidesAutoKickPayload, type DeckStyle } from "../features/presentation/deckStyle";
+import type { DeckStyle } from "../features/presentation/deckStyle";
 import type { ActiveArtifact, ArtifactTab } from "../features/report/ArtifactRail";
 import { buildRunFormData } from "./buildRunFormData";
 
@@ -399,100 +387,19 @@ async (override?: string, quiet?: { sourceText: string; outputMode: "chat"; titl
       setPlaqueDismissed(detached.plaqueDismissed);
     }
 
-    // Sync photo-edit response (no poll)
-    if (data.mode === "photo_edit" && data.status === "ok") {
-      const result = data as unknown as RunResult;
-      const caption = asString(data.caption, "Фото изменено");
-      setChatTitle(caption.trim() || "Правка фото");
-      setMsgs((m) =>
-        m.map((msg) => {
-          if (msg.id !== pendingId || msg.role !== "bot") return msg;
-          return {
-            ...msg,
-            text: caption,
-            pending: false,
-            result,
-          };
-        }),
-      );
-      setToast("Фото изменено");
-      window.setTimeout(() => setToast(null), 2800);
-      finishIdle();
-      return;
-    }
-
-    if (data.mode === "chat_revise") {
-      const line = asString(data.chat, "Сделал.");
-      const runId = asString(data.run_id);
-      const isolated = data.isolate === true;
-      const steps = refreshSteps({
-        op: asString(data.op),
-        surface: asString(data.surface),
-        artifact_run_id: asString(data.artifact_run_id),
-        surfaces: Array.isArray(data.surfaces)
-          ? (data.surfaces as Array<{
-              surface?: string;
-              artifact_run_id?: string;
-              op?: string;
-            }>)
-          : [],
-      });
-      const nextPreviews = Array.isArray(data.previews)
-        ? (data.previews as RunResult["previews"])
-        : undefined;
-      const nextMemorySection =
-        typeof data.memory_section === "string" ? data.memory_section : undefined;
-      setMsgs((m) =>
-        m.map((msg) => {
-          if (msg.id !== pendingId || msg.role !== "bot") return msg;
-          return {
-            ...msg,
-            lead: line,
-            text: line,
-            pending: false,
-            offerNewChat: offersNewChat(asString(data.op)),
-            result: runId
-              ? ({
-                  run_id: runId,
-                  isolated,
-                  output_mode: asString(data.output_mode, "chat"),
-                  chat_summary: line,
-                  ...(nextPreviews ? { previews: nextPreviews } : {}),
-                  ...(nextMemorySection !== undefined
-                    ? { memory_section: nextMemorySection }
-                    : {}),
-                } as RunResult)
-              : msg.result,
-          };
-        }),
-      );
-      if (!runId || !steps.length) {
-        finishIdle();
-        return;
-      }
-      void (async () => {
-        for (const step of steps) {
-          await refreshRevisedArtifact(
-            runId,
-            step.surface,
-            pendingId,
-            {
-              setMsgs,
-              rememberRun,
-              openReportArtifact,
-            },
-            step.artifactRunId || asString(data.artifact_run_id),
-            {
-              remember: !isolated,
-              isolated,
-              op: step.op || asString(data.op),
-              memorySection: nextMemorySection,
-              quietCards: reviseChatStaysText(step.op || asString(data.op)),
-              readMsgs: () => readLiveMsgs(),
-            },
-          );
-        }
-      })().finally(() => finishIdle());
+    if (
+      handleReviseOrPhotoResponse({
+        data,
+        pendingId,
+        setChatTitle,
+        setMsgs,
+        setToast,
+        finishIdle,
+        rememberRun,
+        openReportArtifact,
+        readLiveMsgs: () => readLiveMsgs(),
+      })
+    ) {
       return;
     }
 
@@ -564,7 +471,6 @@ async (override?: string, quiet?: { sourceText: string; outputMode: "chat"; titl
       let leadAcc = "";
       let summaryStreamStarted = false;
       let cancelled = false;
-      let slidesKicked = false;
       let latestStage = "";
       let latestDetail: string | null = null;
       let appliedLiveTitle = PROVISIONAL_CHAT_TITLE;
@@ -703,217 +609,24 @@ async (override?: string, quiet?: { sourceText: string; outputMode: "chat"; titl
       };
 
       try {
-        const terminal = await new Promise<
-          "done" | "error" | "cancelled" | "fallback"
-        >((resolve) => {
-          let settled = false;
-          let stageWatch: number | null = null;
-          let cancelWatch: number | null = null;
-          const settle = (v: "done" | "error" | "cancelled" | "fallback") => {
-            if (settled) return;
-            settled = true;
-            if (stageWatch != null) window.clearInterval(stageWatch);
-            if (cancelWatch != null) window.clearInterval(cancelWatch);
-            resolve(v);
-          };
-          runCloser.events = openRunEvents(runId, {
-            onStage: (stage, detail, scope, etaSec) => {
-              const uiStage =
-                scope === "slides" && !stage.startsWith("slides_")
-                  ? `slides_${stage}`
-                  : stage;
-              applyStage(uiStage, detail, etaSec);
-              // Presentation: after pipeline_ok, kick slides while SSE stays open
-              if (
-                liveMode === "presentation" &&
-                (stage === "pipeline_ok" || stage === "ok") &&
-                scope === "pipeline" &&
-                !slidesKicked &&
-                !cancelRequestedRef.current
-              ) {
-                slidesKicked = true;
-                void slidesApi.create(runId, slidesAutoKickPayload(deckStyle)).catch(() => {
-                  /* makePresentation path still runs if needed */
-                });
-              }
-            },
-            onStep: (step) => {
-              setMsgs((m) =>
-                m.map((msg) => {
-                  if (msg.id !== pendingId || msg.role !== "bot") return msg;
-                  const parent = craftParentId(step.parent);
-                  const nextSubs = upsertCraftSubstep(
-                    msg.craftSubsteps || [],
-                    step,
-                  );
-                  let craftSkipped = msg.craftSkipped;
-                  if (step.status === "skipped" && parent) {
-                    craftSkipped = {
-                      ...(craftSkipped || {}),
-                      [parent]: step.reason || "пропущено",
-                    };
-                  }
-                  return {
-                    ...msg,
-                    craftSubsteps: nextSubs,
-                    craftSkipped,
-                  };
-                }),
-              );
-            },
-            onFilm: applyFilm,
-            onNarration: (lines) => {
-              setMsgs((m) =>
-                m.map((msg) =>
-                  msg.id === pendingId && msg.role === "bot"
-                    ? { ...msg, stageLines: lines }
-                    : msg,
-                ),
-              );
-            },
-            onChat: (phase, text, mode) => {
-              if (mode) liveMode = mode;
-              if (phase === "answer") {
-                if (outMode !== "diagram") {
-                  ensureSummaryStream();
-                }
-                return;
-              }
-              leadAcc = `${leadAcc}${text}`;
-              leadPacer.pushTarget(leadAcc);
-              setMsgs((m) =>
-                m.map((msg) => {
-                  if (msg.id !== pendingId || msg.role !== "bot") return msg;
-                  return {
-                    ...msg,
-                    thinkingMode:
-                      mode === "diagram" ||
-                      mode === "presentation" ||
-                      mode === "report"
-                        ? mode
-                        : msg.thinkingMode,
-                  };
-                }),
-              );
-            },
-            onTerminal: (kind, _err, hint, recap) => {
-              if (kind === "cancelled") {
-                setMsgs((m) =>
-                  m.map((msg) =>
-                    msg.id === pendingId && msg.role === "bot"
-                      ? { ...msg, craftFrozen: true, pending: false }
-                      : msg,
-                  ),
-                );
-              }
-              if (kind === "error" && hint) {
-                setMsgs((m) =>
-                  m.map((msg) =>
-                    msg.id === pendingId && msg.role === "bot"
-                      ? { ...msg, errorHint: hint }
-                      : msg,
-                  ),
-                );
-              }
-              if (kind === "done" && recap) {
-                const line = formatCraftRecap(recap);
-                if (line) {
-                  setMsgs((m) =>
-                    m.map((msg) =>
-                      msg.id === pendingId && msg.role === "bot"
-                        ? { ...msg, craftRecap: line }
-                        : msg,
-                    ),
-                  );
-                }
-              }
-              settle(kind);
-            },
-            onFallback: () => settle("fallback"),
-          });
-          // Vite/SSE often buffers: UI stuck on queued/Source while meta.stage=llm.
-          // Poll status in parallel — stage truth; SSE still drives film/terminal.
-          stageWatch = window.setInterval(() => {
-            if (settled || cancelRequestedRef.current) return;
-            void runsApi.status(runId)
-              .then(async (st) => {
-                if (settled || !st.ok) return;
-                const body = (await st.json().catch(() => ({}))) as {
-                  status?: string;
-                  stage?: string;
-                  stage_detail?: string | null;
-                  slides_status?: string;
-                  slides_stage?: string | null;
-                  steps?: CraftStepLogEntry[];
-                };
-                const terminalKind = pipelineWatchKind(
-                  body.status,
-                  body.slides_status,
-                  outMode,
-                );
-                if (terminalKind) {
-                  settle(terminalKind);
-                  return;
-                }
-                if (!isRunInFlight(body.status)) {
-                  return;
-                }
-                let stage = body.stage || "queued";
-                if (
-                  outMode === "presentation" &&
-                  (body.slides_status === "running" ||
-                    body.slides_status === "queued")
-                ) {
-                  const ss = body.slides_stage || "starting";
-                  stage = ss.startsWith("slides_") ? ss : `slides_${ss}`;
-                }
-                applyStage(stage, body.stage_detail ?? null);
-                if (Array.isArray(body.steps) && body.steps.length) {
-                  const hydrated = hydrateCraftFromSteps(body.steps);
-                  if (
-                    hydrated.substeps.length ||
-                    Object.keys(hydrated.skipped).length
-                  ) {
-                    setMsgs((m) =>
-                      m.map((msg) => {
-                        if (msg.id !== pendingId || msg.role !== "bot")
-                          return msg;
-                        return {
-                          ...msg,
-                          craftSubsteps: hydrated.substeps.length
-                            ? hydrated.substeps
-                            : msg.craftSubsteps,
-                          craftSkipped: {
-                            ...(msg.craftSkipped || {}),
-                            ...hydrated.skipped,
-                          },
-                        };
-                      }),
-                    );
-                  }
-                }
-              })
-              .catch(() => {
-                /* ignore transient */
-              });
-          }, 2000);
-          // Safety: if cancel while waiting SSE
-          cancelWatch = window.setInterval(() => {
-            if (cancelRequestedRef.current) {
-              setMsgs((m) =>
-                m.map((msg) =>
-                  msg.id === pendingId && msg.role === "bot"
-                    ? { ...msg, craftFrozen: true }
-                    : msg,
-                ),
-              );
-              settle("cancelled");
-            }
-          }, 400);
-          window.setTimeout(() => {
-            if (cancelWatch != null) window.clearInterval(cancelWatch);
-          }, pollDeadlineMs);
+        const eventsOutcome = await waitForRunLiveEvents({
+          runId,
+          outMode,
+          initialLiveMode: liveMode,
+          pendingId,
+          deckStyle,
+          pollDeadlineMs,
+          cancelRequestedRef,
+          runCloser,
+          leadPacer,
+          setMsgs,
+          applyStage,
+          applyFilm,
+          ensureSummaryStream,
         });
+        liveMode = eventsOutcome.liveMode;
+        leadAcc = eventsOutcome.leadAcc;
+        const terminal = eventsOutcome.terminal;
 
         if (terminal === "fallback") {
           runCloser.events?.();

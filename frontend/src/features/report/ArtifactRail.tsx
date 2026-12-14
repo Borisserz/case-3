@@ -12,7 +12,7 @@ import {
   type RefObject,
 } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { slidesApi, sourceApi } from "../../api/endpoints";
+import { slidesApi } from "../../api/endpoints";
 import type { ChartEditRequest, PaletteInfo } from "./ChartEditSheet";
 import type { ImageEditRequest } from "./ImageEditModal";
 import type { TableEditRequest } from "./TableEditSheet";
@@ -29,24 +29,16 @@ import { DeckSlidesFilm } from "../presentation/DeckSlidesFilm";
 import { PresentationPane } from "../presentation/PresentationPane";
 import type { ReportPreview } from "../../domain/reportPreview";
 import { ReportView } from "./ReportView";
-import { IconPanelRight } from "../../shared/icons";
-import { deckDownloadLinks } from "../../domain/deckDownloads";
-import { reportDownloadLinks } from "../../domain/reportDownloads";
 import {
-  copyMarkdownButtonVisible,
-  docsNeedRebuild,
-  recolorChartsButtonVisible,
-  reportEditModeHint,
   reportEditToggleVisible,
   slidesFilmTabLabel,
 } from "../../domain/reportEditMode";
 import { reportToMarkdown } from "../../domain/reportMarkdown";
 import { modeSurfaces } from "../../domain/liberModes";
 import { SOURCE_LABEL } from "../../domain/sourceCopy";
-import { redoChord, undoChord } from "../../domain/undoChord";
-import { railSourceBody, sourceOpensAsCard, sourceRailView } from "../../domain/sourceRead";
-import { SourceOriginCard } from "./SourceOriginCard";
-import { SourcePane } from "./SourcePane";
+import { railSourceBody, sourceOpensAsCard } from "../../domain/sourceRead";
+import { ArtifactMediaBody } from "./ArtifactMediaBody";
+import { ArtifactRailHeader } from "./ArtifactRailHeader";
 import {
   RAIL_WIDTH_DEFAULT,
   RAIL_WIDTH_MAX,
@@ -751,235 +743,54 @@ export function ArtifactRail({
       )}
 
       <div className="artifact-rail-inner">
-        <header className="artifact-rail-head">
-          <span id={titleId} className="sr-only">
-            {artifact.kind === "media"
+        <ArtifactRailHeader
+          titleId={titleId}
+          srTitle={
+            artifact.kind === "media"
               ? artifact.title
               : artifact.kind === "report"
                 ? artifact.title || "Отчёт"
-                : displaySourceTitle}
-          </span>
-          <nav
-            className="artifact-rail-tabs"
-            aria-label="Вкладки артефакта"
-            onKeyDown={(e) => {
-              const ids = visibleTabs.map((t) => t.id);
-              const i = ids.indexOf(tab);
-              if (i < 0) return;
-              if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-                e.preventDefault();
-                const next =
-                  e.key === "ArrowRight"
-                    ? ids[(i + 1) % ids.length]
-                    : ids[(i - 1 + ids.length) % ids.length];
-                onTab(next);
-              }
-            }}
-          >
-            {visibleTabs.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                className={`artifact-rail-tab${tab === t.id ? " is-active" : ""}`}
-                aria-selected={tab === t.id}
-                onClick={() => {
-                  if (
-                    t.id === "pdf" &&
-                    reportEditMode &&
-                    docsNeedRebuild(editHistory)
-                  ) {
-                    void onFinishReportEdit?.();
-                  }
-                  onTab(t.id);
-                }}
-              >
-                {tab === t.id && !reduceMotion && (
-                  <motion.span
-                    className="artifact-rail-tab-ink"
-                    layoutId="rail-tab-ink"
-                    transition={{
-                      type: "spring",
-                      stiffness: 480,
-                      damping: 38,
-                    }}
-                  />
-                )}
-                <span className="artifact-rail-tab-label">{t.label}</span>
-              </button>
-            ))}
-          </nav>
-          <div className="artifact-rail-actions">
-            {isReport &&
-            tab === "preview" &&
-            reportEditToggleVisible({
-              onEditFigure,
-              onEditImage,
-              onEditTable,
-              onEditParagraph,
-              onEditHeading,
-              onEditTitle,
-              onEditList,
-            }) ? (
-              <div
-                className="artifact-rail-edit"
-                title={reportEditModeHint(reportEditMode)}
-              >
-                {reportEditMode ? (
-                  <>
-                    <button
-                      type="button"
-                      className="artifact-rail-edit-hist"
-                      aria-label="Отменить"
-                      title={`Отменить (${undoChord()})`}
-                      disabled={!editHistory?.canUndo || finishReportEditBusy}
-                      onClick={() => void onHistoryUndo?.()}
-                    >
-                      ←
-                    </button>
-                    <button
-                      type="button"
-                      className="artifact-rail-edit-hist"
-                      aria-label="Вернуть"
-                      title={`Вернуть (${redoChord()})`}
-                      disabled={!editHistory?.canRedo || finishReportEditBusy}
-                      onClick={() => void onHistoryRedo?.()}
-                    >
-                      →
-                    </button>
-                    {recolorChartsButtonVisible(
-                      reportEditMode,
-                      hasCharts,
-                      Boolean(onRecolorCharts),
-                    ) ? (
-                      <button
-                        type="button"
-                        className="artifact-rail-edit-recolor"
-                        title="Перекрасить все графики отчёта"
-                        disabled={finishReportEditBusy || editingFigureId === "charts_all"}
-                        onClick={() => setRecolorOpen(true)}
-                      >
-                        Перекрасить графики
-                      </button>
-                    ) : null}
-                  </>
-                ) : copyMarkdownButtonVisible(reportEditMode, hasPreview) ? (
-                  <button
-                    type="button"
-                    className="artifact-rail-edit-recolor"
-                    title="Скопировать отчёт в формате Markdown"
-                    onClick={() => void handleCopyMarkdown()}
-                  >
-                    {copiedMd ? "Скопировано" : "Копировать MD"}
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  className={`artifact-rail-edit-toggle${reportEditMode ? " is-on" : ""}`}
-                  aria-pressed={reportEditMode}
-                  disabled={finishReportEditBusy}
-                  onClick={() => {
-                    if (reportEditMode) void onFinishReportEdit?.();
-                    else onReportEditModeChange?.(true);
-                  }}
-                >
-                  {finishReportEditBusy
-                    ? "Собираю…"
-                    : reportEditMode
-                      ? "Готово"
-                      : "Редактировать"}
-                </button>
-              </div>
-            ) : null}
-            {isReport && (tab === "preview" || tab === "pdf")
-              ? reportDownloadLinks(report?.downloads, {
-                  enabled: surfaces.showReportPdf,
-                  stale: docsNeedRebuild(editHistory),
-                }).map((link) =>
-                  link.stale || !link.href ? (
-                    <button
-                      key={link.kind}
-                      type="button"
-                      title={link.title}
-                      className={`artifact-rail-dl is-stale${downloadsPulse ? " is-pulse" : ""}`}
-                      onClick={() => openStalePrompt("report")}
-                    >
-                      {link.label}
-                    </button>
-                  ) : (
-                    <a
-                      key={link.kind}
-                      href={link.href}
-                      download
-                      title={link.title}
-                      className={`artifact-rail-dl${downloadsPulse ? " is-pulse" : ""}`}
-                    >
-                      {link.label}
-                    </a>
-                  ),
-                )
-              : null}
-            {isReport && (tab === "presentation" || tab === "slides")
-              ? deckDownloadLinks(report?.downloads, {
-                  blocked: deckDownloadsBlocked,
-                }).map((link) => {
-                  const current =
-                    (tab === "presentation" && link.kind === "pptx") ||
-                    (tab === "slides" && link.kind === "deck_pdf");
-                  if (link.disabled) {
-                    return (
-                      <button
-                        key={link.kind}
-                        type="button"
-                        title={link.title}
-                        className="artifact-rail-dl is-stale"
-                        onClick={() => openStalePrompt("deck")}
-                      >
-                        {link.label}
-                      </button>
-                    );
-                  }
-                  return (
-                    <a
-                      key={link.kind}
-                      href={link.href}
-                      download
-                      title={link.title || link.label}
-                      aria-current={current ? "true" : undefined}
-                      className={`artifact-rail-dl${downloadsPulse ? " is-pulse" : ""}${current ? " is-current" : ""}`}
-                    >
-                      {link.label}
-                    </a>
-                  );
-                })
-              : null}
-            <button
-              type="button"
-              className="artifact-rail-close"
-              aria-label="Свернуть панель"
-              title="Свернуть"
-              onClick={onClose}
-            >
-              <IconPanelRight size={16} />
-            </button>
-          </div>
-        </header>
-        {stalePrompt ? (
-          <div className="artifact-rail-stale" role="status">
-            <p>
-              Сохраните изменения или отмените их. После этого файл можно
-              скачать.
-            </p>
-            <button type="button" onClick={() => void saveStale()}>
-              Сохранить
-            </button>
-            <button type="button" onClick={() => void discardStale()}>
-              Отменить изменения
-            </button>
-            <button type="button" onClick={() => setStalePrompt(null)}>
-              Закрыть
-            </button>
-          </div>
-        ) : null}
+                : displaySourceTitle
+          }
+          visibleTabs={visibleTabs}
+          tab={tab}
+          reduceMotion={reduceMotion}
+          isReport={isReport}
+          hasCharts={hasCharts}
+          hasPreview={hasPreview}
+          showReportPdf={surfaces.showReportPdf}
+          reportEditMode={reportEditMode}
+          finishReportEditBusy={finishReportEditBusy}
+          editingFigureId={editingFigureId}
+          downloadsPulse={downloadsPulse}
+          deckDownloadsBlocked={deckDownloadsBlocked}
+          copiedMd={copiedMd}
+          editHistory={editHistory}
+          downloads={report?.downloads}
+          stalePrompt={stalePrompt}
+          canEditToggle={reportEditToggleVisible({
+            onEditFigure,
+            onEditImage,
+            onEditTable,
+            onEditParagraph,
+            onEditHeading,
+            onEditTitle,
+            onEditList,
+          })}
+          hasRecolorCharts={Boolean(onRecolorCharts)}
+          onTab={onTab}
+          onFinishReportEdit={onFinishReportEdit}
+          onReportEditModeChange={onReportEditModeChange}
+          onHistoryUndo={onHistoryUndo}
+          onHistoryRedo={onHistoryRedo}
+          onOpenRecolor={() => setRecolorOpen(true)}
+          onCopyMarkdown={handleCopyMarkdown}
+          onOpenStalePrompt={openStalePrompt}
+          onSaveStale={saveStale}
+          onDiscardStale={discardStale}
+          onCloseStale={() => setStalePrompt(null)}
+          onClose={onClose}
+        />
 
         <div className="artifact-rail-body" ref={setBodyRef}>
           <AnimatePresence mode="wait">
@@ -995,31 +806,22 @@ export function ArtifactRail({
               exit={reduceMotion ? undefined : { opacity: 0, y: -6 }}
               transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             >
-              {isMedia && artifact.kind === "media" ? (
-                <div className="artifact-rail-media">
-                  <div className="artifact-rail-media-header">
-                    <p className="artifact-rail-media-caption">{artifact.title}</p>
-                    {artifact.url ? (
-                      <a
-                        className="artifact-rail-media-link"
-                        href={artifact.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        download={isUserPhoto ? artifact.title : undefined}
-                      >
-                        Открыть оригинал ↗
-                      </a>
-                    ) : null}
-                  </div>
-                  <div className="artifact-rail-media-img-wrap">
-                    <img
-                      className="artifact-rail-media-img"
-                      src={artifact.url}
-                      alt={artifact.title}
-                    />
-                  </div>
-                </div>
-              ) : null}
+              <ArtifactMediaBody
+                artifact={artifact}
+                tab={tab}
+                isMedia={isMedia}
+                isUserPhoto={isUserPhoto}
+                showDiagramSurface={showDiagramSurface}
+                originDocs={originDocs}
+                displaySource={displaySource}
+                displaySourceTitle={displaySourceTitle}
+                sourceFileName={sourceFileName}
+                sourceEditable={sourceEditable}
+                sourceAsDocument={sourceAsDocument}
+                reportSourceDoc={reportSourceDoc}
+                onSourceTextChange={onSourceTextChange}
+                onOpenSourceDoc={onOpenSourceDoc}
+              />
 
               {showDiagramSurface ? (
                 <DiagramPane
@@ -1147,57 +949,6 @@ export function ArtifactRail({
                   }
                   downloadBlocked={deckDownloadsBlocked}
                   onBlockedClick={() => openStalePrompt("deck")}
-                />
-              ) : null}
-
-              {!showDiagramSurface && tab === "source" && originDocs.length > 0 ? (
-                <div className="source-origin-stage">
-                  {originDocs.map((doc, index) => (
-                    <SourceOriginCard
-                      key={`${doc.fileName || doc.title}-${index}`}
-                      doc={doc}
-                      onOpen={() => onOpenSourceDoc?.(originDocs, index)}
-                    />
-                  ))}
-                </div>
-              ) : null}
-
-              {!showDiagramSurface &&
-              tab === "source" &&
-              (originDocs.length === 0 || displaySource.trim()) ? (
-                <SourcePane
-                  title={displaySourceTitle}
-                  text={displaySource}
-                  hideTitle={originDocs.length > 0}
-                  fileName={sourceFileName}
-                  editable={sourceEditable && !sourceAsDocument}
-                  onTextChange={onSourceTextChange}
-                  viewMode={sourceRailView(displaySource, sourceAsDocument)}
-                  previewUrl={
-                    artifact.kind === "source"
-                      ? artifact.previewUrl
-                      : reportSourceDoc
-                        ? reportSourceDoc.previewUrl ||
-                          (reportSourceDoc.ingestId
-                            ? sourceApi.previewUrl(reportSourceDoc.ingestId)
-                            : null)
-                        : null
-                  }
-                  originalUrl={
-                    artifact.kind === "source"
-                      ? artifact.originalUrl
-                      : reportSourceDoc
-                        ? reportSourceDoc.originalUrl ||
-                          (reportSourceDoc.ingestId
-                            ? sourceApi.originalUrl(reportSourceDoc.ingestId)
-                            : null)
-                        : null
-                  }
-                  format={
-                    artifact.kind === "source"
-                      ? artifact.format
-                      : reportSourceDoc?.format
-                  }
                 />
               ) : null}
 

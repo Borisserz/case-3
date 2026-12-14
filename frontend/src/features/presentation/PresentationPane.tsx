@@ -1,15 +1,10 @@
 /** Liber deck viewer: Julius-like live twin + filmstrip + fullscreen. */
 
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { runsApi, slidesApi } from "../../api/endpoints";
-import {
-  ChartEditSheet,
-  type ChartEditRequest,
-  type PaletteInfo,
-} from "../report/ChartEditSheet";
-import { DeckCanvas, mediaUrl, type DeckMediaKind } from "./DeckCanvas";
-import { redoChord, undoChord } from "../../domain/undoChord";
+import type { ChartEditRequest, PaletteInfo } from "../report/ChartEditSheet";
+import { DeckCanvas, type DeckMediaKind } from "./DeckCanvas";
 import { DeckGallery, type DeckGalleryItem } from "./DeckGallery";
 import type { DeckIR, DeckSlide } from "./deckTypes";
 import {
@@ -19,27 +14,16 @@ import {
   retargetSlidePngs,
 } from "../../domain/slideStrip";
 import { recallDeckPlace, rememberDeckPlace, type DeckPlace } from "../../domain/deckPlace";
-import {
-  shouldIgnoreDeckHotkey,
-  type EditHistoryDesc,
-} from "../../domain/reportEditMode";
-import {
-  ImageEditModal,
-  type ImageEditRequest,
-} from "../report/ImageEditModal";
+import type { EditHistoryDesc } from "../../domain/reportEditMode";
+import type { ImageEditRequest } from "../report/ImageEditModal";
 import { useConfirm } from "../../shared/ConfirmModal";
 import { chartTypeAllowsEdit } from "../../domain/chartTypeFit";
 import { useDeckMutations } from "./useDeckMutations";
-import { IconUndo, IconRedo } from "../../shared/icons";
-const DiagramVisualEditor = lazy(() =>
-  import("../diagram/DiagramVisualEditor").then((m) => ({
-    default: m.DiagramVisualEditor,
-  })),
-);
-import { DiagramFullscreen, type DiagramInfo } from "../diagram/DiagramFullscreen";
+import type { DiagramInfo } from "../diagram/DiagramFullscreen";
 import type { DiagramResult } from "../../domain/liberTypes";
-import { PresentationFullscreen } from "./PresentationFullscreen";
-import { LayoutPickerModal } from "./LayoutPickerModal";
+import { PresentationHeader } from "./PresentationHeader";
+import { PresentationMediaSheets } from "./PresentationMediaSheets";
+import { usePresentationHotkeys } from "./usePresentationHotkeys";
 
 /** Survive tab switches: PresentationPane unmounts on Preview/PDF. */
 const slidesTimerStartedAt = new Map<string, number>();
@@ -440,90 +424,19 @@ export function PresentationPane({
     [n],
   );
 
-  useEffect(() => {
-    if (full) return;
-    const onKey = (e: KeyboardEvent) => {
-      // Escape blurs active text input so single-key hotkeys work immediately
-      if (e.key === "Escape") {
-        if (
-          typeof document !== "undefined" &&
-          document.activeElement instanceof HTMLElement &&
-          (document.activeElement.classList.contains("deck-ed") ||
-            document.activeElement.tagName === "INPUT" ||
-            document.activeElement.tagName === "TEXTAREA")
-        ) {
-          document.activeElement.blur();
-        }
-        return;
-      }
-      // PageUp / PageDown and Alt+Arrows always navigate slides, even when focused in an input
-      if (e.key === "PageUp" || (e.altKey && e.key === "ArrowLeft")) {
-        e.preventDefault();
-        go(-1);
-        return;
-      }
-      if (e.key === "PageDown" || (e.altKey && e.key === "ArrowRight")) {
-        e.preventDefault();
-        go(1);
-        return;
-      }
-      // Undo / Redo in presentation editing (catches Cmd+Z / Ctrl+Z cleanly, incl. RU layout)
-      if (
-        editing &&
-        (e.metaKey || e.ctrlKey) &&
-        !e.altKey &&
-        (e.code === "KeyZ" || e.key.toLowerCase() === "z")
-      ) {
-        e.preventDefault();
-        if (
-          typeof document !== "undefined" &&
-          document.activeElement instanceof HTMLElement &&
-          (document.activeElement.classList.contains("deck-ed") ||
-            document.activeElement.tagName === "INPUT" ||
-            document.activeElement.tagName === "TEXTAREA")
-        ) {
-          document.activeElement.blur();
-        }
-        if (e.shiftKey) void historyRedo();
-        else void historyUndo();
-        return;
-      }
-      const hasModal =
-        typeof document !== "undefined" &&
-        Boolean(
-          document.querySelector(
-            ".modal-backdrop, [role='dialog']:not(.artifact-rail-backdrop)",
-          ),
-        );
-      if (shouldIgnoreDeckHotkey(e.target, hasModal)) return;
-      if (e.key === "ArrowLeft") go(-1);
-      if (e.key === "ArrowRight") {
-        e.preventDefault();
-        go(1);
-      }
-      if (e.metaKey || e.ctrlKey || e.altKey) {
-        // no plain-letter shortcuts with modifiers
-      } else if ((e.key === "g" || e.key === "G") && n > 0) {
-        setView("grid");
-        if (editing) void stopEditing();
-        return;
-      } else if (e.key === "s" || e.key === "S") {
-        setView("slide");
-        if (editing) void stopEditing();
-        return;
-      }
-      if (!e.metaKey && !e.ctrlKey && !e.altKey && (e.key === "f" || e.key === "F")) {
-        setFull(true);
-      }
-      if (!e.metaKey && !e.ctrlKey && !e.altKey && (e.key === "e" || e.key === "E")) {
-        setView("slide");
-        if (editing) void leaveEdit();
-        else setEditing(true);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [full, go, editing, leaveEdit, stopEditing, historyUndo, historyRedo, setEditing, n]);
+  usePresentationHotkeys({
+    full,
+    n,
+    editing,
+    go,
+    setView,
+    setFull,
+    setEditing,
+    leaveEdit,
+    stopEditing,
+    historyUndo,
+    historyRedo,
+  });
 
   useEffect(() => {
     if (deckProp?.slides?.length) return;
@@ -846,143 +759,26 @@ export function PresentationPane({
         openMediaId ? " has-media-sheet" : ""
       }`}
     >
-      <header className="presentation-chrome">
-        <div className="presentation-chrome-left">
-          <span className="presentation-chrome-kicker">
-            {editing && view === "slide" ? "Редактирование" : "Презентация"}
-          </span>
-          <span className="presentation-chrome-title" title={slideTitle}>
-            {slideTitle}
-          </span>
-        </div>
-        <div className="presentation-chrome-tools">
-          <div className="presentation-seg" role="group" aria-label="Режим">
-            {slidePngs.length > 0 ? (
-              <button
-                type="button"
-                className={`presentation-seg-btn${view === "grid" ? " is-on" : ""}`}
-                onClick={() => {
-                  setView("grid");
-                  if (editing) void stopEditing();
-                  else setEditing(false);
-                }}
-                title="Сетка слайдов (G)"
-              >
-                Сетка
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className={`presentation-seg-btn${view === "slide" && !editing ? " is-on" : ""}`}
-              onClick={() => {
-                setView("slide");
-                if (editing) void stopEditing();
-                else setEditing(false);
-              }}
-              title="Просмотр слайда (S)"
-            >
-              Слайд
-            </button>
-            {live && showEditChrome ? (
-              <button
-                type="button"
-                className={`presentation-seg-btn presentation-seg-edit${
-                  view === "slide" && editing ? " is-on" : ""
-                }`}
-                disabled={saving}
-                onClick={() => {
-                  if (editing) {
-                    void leaveEdit();
-                    setView("slide");
-                  } else {
-                    setView("slide");
-                    setEditing(true);
-                  }
-                }}
-                title={editing ? "Завершить редактирование (E)" : "Редактировать слайд (E)"}
-              >
-                {saving && editing
-                  ? "Сохраняю…"
-                  : editing
-                    ? "Готово"
-                    : "Редактировать"}
-              </button>
-            ) : null}
-          </div>
-          {showEditChrome &&
-          (editing || editHistory?.canUndo || editHistory?.canRedo) ? (
-            <div className="presentation-history" role="group" aria-label="История">
-              <button
-                type="button"
-                className="presentation-history-btn"
-                aria-label="Отменить"
-                title={`Отменить (${undoChord()})`}
-                disabled={!editHistory?.canUndo || saving}
-                onClick={() => void historyUndo()}
-              >
-                <IconUndo size={14} />
-              </button>
-              <button
-                type="button"
-                className="presentation-history-btn"
-                aria-label="Вернуть"
-                title={`Вернуть (${redoChord()})`}
-                disabled={!editHistory?.canRedo || saving}
-                onClick={() => void historyRedo()}
-              >
-                <IconRedo size={14} />
-              </button>
-            </div>
-          ) : null}
-          <button
-            type="button"
-            className="presentation-tool"
-            onClick={() => setFull(true)}
-            title="F — на весь экран"
-          >
-            Предпросмотр
-          </button>
-        </div>
-        <div className="presentation-chrome-actions">
-          {n > 1 ? (
-            <div
-              className="presentation-header-nav"
-              role="group"
-              aria-label="Переключение слайдов"
-            >
-              <button
-                type="button"
-                className="presentation-hdr-arrow"
-                onClick={() => go(-1)}
-                disabled={saving}
-                title="Предыдущий слайд (←, PageUp, Alt+←)"
-                aria-label="Предыдущий слайд"
-              >
-                ‹
-              </button>
-              <span className="deck-slides-film-count" aria-live="polite">
-                {safeIdx + 1}
-                <span aria-hidden> / </span>
-                {n}
-              </span>
-              <button
-                type="button"
-                className="presentation-hdr-arrow"
-                onClick={() => go(1)}
-                disabled={saving}
-                title="Следующий слайд (→, PageDown, Alt+→)"
-                aria-label="Следующий слайд"
-              >
-                ›
-              </button>
-            </div>
-          ) : n === 1 ? (
-            <span className="deck-slides-film-count" aria-live="polite">
-              1 / 1
-            </span>
-          ) : null}
-        </div>
-      </header>
+      <PresentationHeader
+        editing={editing}
+        view={view}
+        slideTitle={slideTitle}
+        slidePngCount={slidePngs.length}
+        live={live}
+        showEditChrome={showEditChrome}
+        saving={saving}
+        editHistory={editHistory}
+        n={n}
+        safeIdx={safeIdx}
+        setView={setView}
+        setEditing={setEditing}
+        setFull={setFull}
+        go={go}
+        leaveEdit={leaveEdit}
+        stopEditing={stopEditing}
+        historyUndo={historyUndo}
+        historyRedo={historyRedo}
+      />
 
       {view === "grid" && galleryItems.length > 0 ? (
         <DeckGallery
@@ -1373,131 +1169,48 @@ export function PresentationPane({
         </div>
       ) : null}
 
-      {editing &&
-      view === "slide" &&
-      openMediaId &&
-      openMediaKind === "chart" ? (
-        <div className="presentation-media-sheet is-below-film" ref={mediaSheetRef}>
-          <ChartEditSheet
-            open
-            trapFocus
-            figureId={openMediaId}
-            caption={
-              deck?.slides?.[safeIdx]?.caption ||
-              deck?.slides?.[safeIdx]?.title ||
-              "График"
-            }
-            runId={runId}
-            palettes={palettes}
-            catalogTypes={catalogTypes}
-            initialPalette={
-              (openMediaId && chartIndex[openMediaId]?.palette) ||
-              deck?.palette ||
-              defaultPalette
-            }
-            initialType={(openMediaId && chartIndex[openMediaId]?.type) || ""}
-            busy={editingFigureId === openMediaId || saving}
-            onPreviewHtml={setChartPreview}
-            error={editErrorFigureId === openMediaId ? editError : saveError}
-            onCancel={closeMediaSheet}
-            onSubmit={(req) => void submitChart(req)}
-          />
-        </div>
-      ) : null}
-      {editing &&
-      view === "slide" &&
-      openMediaId &&
-      openMediaKind === "diagram" &&
-      !openDiagram ? (
-        <p className="presentation-media-wait">Открываю схему…</p>
-      ) : null}
-      {editing &&
-      view === "slide" &&
-      openMediaId &&
-      openMediaKind === "diagram" &&
-      openDiagram ? (
-        <Suspense fallback={null}>
-          <DiagramVisualEditor
-            open
-            diagramId={openDiagram.id}
-            title={openDiagram.title}
-            mermaid={openDiagram.mermaid}
-            diagramType={openDiagram.type}
-            busy={saving}
-            error={diagramError}
-            onCancel={closeMediaSheet}
-            onSave={(mermaid, title) => void saveDiagram(mermaid, title)}
-          />
-        </Suspense>
-      ) : null}
-      {editing &&
-      view === "slide" &&
-      openMediaId &&
-      openMediaKind === "photo" ? (
-        <div className="presentation-media-sheet is-below-film" ref={mediaSheetRef}>
-          <ImageEditModal
-            open
-            trapFocus
-            figureId={openMediaId}
-            caption={
-              deck?.slides?.[safeIdx]?.caption ||
-              deck?.slides?.[safeIdx]?.title ||
-              "Иллюстрация"
-            }
-            previewUrl={mediaUrl(runId, openMediaId, mediaVersion) || undefined}
-            busy={editingFigureId === openMediaId || imageUploading || saving}
-            error={
-              imageUploadError ||
-              (editErrorFigureId === openMediaId ? editError : saveError)
-            }
-            onCancel={closeMediaSheet}
-            onSubmit={(req) => void submitImage(req)}
-            onUpload={(file, caption) => void submitImageUpload(file, caption)}
-          />
-        </div>
-      ) : null}
-
-      {full ? (
-        <PresentationFullscreen
-          slides={slidePngs.length ? slidePngs : []}
-          index={safeIdx}
-          onIndex={(i) => {
-            setDir(i > safeIdx ? 1 : -1);
-            setIdx(i);
-          }}
-          onClose={() => setFull(false)}
-          deck={live ? deck : null}
-          runId={runId}
-          diagramMermaid={
-            diagrams.find((d) => d.id === deck?.slides?.[safeIdx]?.media_id)
-              ?.mermaid || null
-          }
-          diagramPalette={deck?.palette || defaultPalette}
-        />
-      ) : null}
-
-      {zoomDiagram ? (
-        <DiagramFullscreen
-          diagram={zoomDiagram}
-          onClose={() => setZoomDiagram(null)}
-        />
-      ) : null}
-
-      <LayoutPickerModal
-        open={pickerOpen}
-        onClose={() => setPickerOpen(false)}
-        afterSlideNum={
-          pickerAfterId && deck?.slides
-            ? deck.slides.findIndex((s) => s.id === pickerAfterId) + 1
-            : undefined
-        }
-        onPick={(layout) => {
-          void structureOp({
-            op: "insert",
-            id: pickerAfterId || undefined,
-            layout,
-          });
-        }}
+      <PresentationMediaSheets
+        runId={runId}
+        deck={deck}
+        live={live}
+        editing={editing}
+        view={view}
+        safeIdx={safeIdx}
+        slidePngs={slidePngs}
+        openMediaId={openMediaId}
+        openMediaKind={openMediaKind}
+        openDiagram={openDiagram}
+        diagrams={diagrams}
+        mediaSheetRef={mediaSheetRef}
+        palettes={palettes}
+        catalogTypes={catalogTypes}
+        defaultPalette={defaultPalette}
+        chartIndex={chartIndex}
+        editingFigureId={editingFigureId}
+        editError={editError}
+        editErrorFigureId={editErrorFigureId}
+        saveError={saveError}
+        saving={saving}
+        diagramError={diagramError}
+        mediaVersion={mediaVersion}
+        imageUploading={imageUploading}
+        imageUploadError={imageUploadError}
+        full={full}
+        zoomDiagram={zoomDiagram}
+        pickerOpen={pickerOpen}
+        pickerAfterId={pickerAfterId}
+        setChartPreview={setChartPreview}
+        setFull={setFull}
+        setDir={setDir}
+        setIdx={setIdx}
+        setZoomDiagram={setZoomDiagram}
+        setPickerOpen={setPickerOpen}
+        closeMediaSheet={closeMediaSheet}
+        submitChart={submitChart}
+        submitImage={submitImage}
+        submitImageUpload={submitImageUpload}
+        saveDiagram={saveDiagram}
+        structureOp={structureOp}
       />
     </div>
   );
