@@ -1,29 +1,30 @@
-/** Liber left rail — New · Pinned · Folders · Recent · Settings (Codex-style). */
+/** Inspectra left rail — New · Pinned · Folders · Recent · Settings · Account. */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useConfirm } from "../../shared/ConfirmModal";
-import { ReleaseSheet } from "../../shared/ReleaseSheet";
+import {
+  historyInFolder,
+  type HistoryFolder,
+  type HistoryItem,
+} from "../../domain/chatHistory";
+import { clampMenuPoint } from "../../domain/historyRowMenu";
 import { RELEASE_VERSION } from "../../domain/releaseNotes";
 import {
   markReleaseSeen,
   readReleaseSeen,
   releaseIsUnseen,
 } from "../../domain/releaseSeen";
+import { useConfirm } from "../../shared/ConfirmModal";
+import { ReleaseSheet } from "../../shared/ReleaseSheet";
 import {
   IconChevron,
   IconFolder,
   IconLiberMark,
+  IconLogOut,
   IconPanelLeft,
   IconPin,
   IconPlus,
   IconSettings,
 } from "../../shared/icons";
-import { clampMenuPoint } from "../../domain/historyRowMenu";
-import {
-  historyInFolder,
-  type HistoryFolder,
-  type HistoryItem,
-} from "../../domain/reportHistory";
 import { getBrowserStorage } from "../../shared/storage";
 
 export type { HistoryItem, HistoryFolder };
@@ -35,20 +36,16 @@ type Props = {
   folders: HistoryFolder[];
   onNew: () => void;
   onOpenHistory: (item: HistoryItem) => void;
-  onTogglePin: (runId: string) => void;
-  onMoveToFolder: (runId: string, folderId: string | null) => void;
+  onTogglePin: (chatId: string) => void;
+  onMoveToFolder: (chatId: string, folderId: string | null) => void;
   onCreateFolder: (name: string) => void;
   onRenameFolder: (id: string, name: string) => void;
   onDeleteFolder: (id: string) => void;
-  onDeleteChat: (runId: string) => void;
+  onDeleteChat: (chatId: string) => void;
   onSettings: () => void;
   busy?: boolean;
-  /** History head currently generating — show pulse; row stays clickable. */
-  generatingRunId?: string | null;
-  /** Infinite scroll: older chats when the list nears the bottom. */
-  hasMoreHistory?: boolean;
-  historyLoadingMore?: boolean;
-  onLoadMoreHistory?: () => void;
+  currentUser?: { name: string; email: string; role: string } | null;
+  onSignOut?: () => void;
 };
 
 function formatMeta(savedAt: number): string {
@@ -74,7 +71,6 @@ function HistoryRow({
   onMoveToFolder,
   onDelete,
   busy,
-  generating = false,
 }: {
   item: HistoryItem;
   folders: HistoryFolder[];
@@ -83,7 +79,6 @@ function HistoryRow({
   onMoveToFolder: (folderId: string | null) => void;
   onDelete: () => void;
   busy: boolean;
-  generating?: boolean;
 }) {
   const [menu, setMenu] = useState<RowMenuState | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -138,7 +133,7 @@ function HistoryRow({
 
   return (
     <li
-      className={`liber-hist-row${item.pinned ? " is-pinned" : ""}${generating ? " is-generating" : ""}`}
+      className={`liber-hist-row${item.pinned ? " is-pinned" : ""}`}
       onContextMenu={(event) => {
         if (busy) return;
         event.preventDefault();
@@ -159,16 +154,7 @@ function HistoryRow({
         {item.pinned ? (
           <IconPin size={12} className="liber-hist-pin-mark" />
         ) : null}
-        <span className="liber-sidebar-history-title">
-          {generating ? (
-            <span
-              className="liber-hist-gen-dot"
-              aria-label="Идёт ответ"
-              title="Идёт ответ"
-            />
-          ) : null}
-          {item.title}
-        </span>
+        <span className="liber-sidebar-history-title">{item.title}</span>
         <span className="liber-sidebar-history-meta">
           {formatMeta(item.savedAt)}
         </span>
@@ -259,7 +245,6 @@ function FolderBlock({
   items,
   folders,
   defaultOpen = false,
-  folderId: _folderId,
   onOpenHistory,
   onTogglePin,
   onMoveToFolder,
@@ -267,21 +252,18 @@ function FolderBlock({
   onRename,
   onDelete,
   busy,
-  generatingRunId = null,
 }: {
   title: string;
   items: HistoryItem[];
   folders: HistoryFolder[];
   defaultOpen?: boolean;
-  folderId: string;
   onOpenHistory: (item: HistoryItem) => void;
-  onTogglePin: (runId: string) => void;
-  onMoveToFolder: (runId: string, folderId: string | null) => void;
-  onDeleteChat: (runId: string) => void;
+  onTogglePin: (chatId: string) => void;
+  onMoveToFolder: (chatId: string, folderId: string | null) => void;
+  onDeleteChat: (chatId: string) => void;
   onRename: (name: string) => void;
   onDelete: () => void;
   busy: boolean;
-  generatingRunId?: string | null;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const [renaming, setRenaming] = useState(false);
@@ -352,7 +334,7 @@ function FolderBlock({
               const ok = await confirm({
                 title: "Удалить папку?",
                 eyebrow: "папка · удаление",
-                message: `Удалить папку «${title}»? Все отчёты и чаты сохранятся в истории.`,
+                message: `Удалить папку «${title}»? Все чаты сохранятся в истории.`,
                 confirmLabel: "Удалить папку",
                 danger: true,
               });
@@ -376,11 +358,10 @@ function FolderBlock({
                 item={h}
                 folders={folders}
                 busy={busy}
-                generating={Boolean(generatingRunId && h.runId === generatingRunId)}
                 onOpen={() => onOpenHistory(h)}
-                onTogglePin={() => onTogglePin(h.runId)}
-                onMoveToFolder={(fid) => onMoveToFolder(h.runId, fid)}
-                onDelete={() => onDeleteChat(h.runId)}
+                onTogglePin={() => onTogglePin(h.id)}
+                onMoveToFolder={(fid) => onMoveToFolder(h.id, fid)}
+                onDelete={() => onDeleteChat(h.id)}
               />
             ))
           )}
@@ -409,10 +390,8 @@ export function Sidebar({
   onDeleteChat,
   onSettings,
   busy = false,
-  generatingRunId = null,
-  hasMoreHistory = false,
-  historyLoadingMore = false,
-  onLoadMoreHistory,
+  currentUser = null,
+  onSignOut,
 }: Props) {
   const [creating, setCreating] = useState(false);
   const [folderName, setFolderName] = useState("");
@@ -423,23 +402,6 @@ export function Sidebar({
       RELEASE_VERSION,
     ),
   );
-  const historyScrollRef = useRef<HTMLDivElement | null>(null);
-
-  // Short lists that do not overflow still need paging — fill until scroll appears.
-  useEffect(() => {
-    if (collapsed || !hasMoreHistory || historyLoadingMore || !onLoadMoreHistory) {
-      return;
-    }
-    const el = historyScrollRef.current;
-    if (!el) return;
-    if (el.scrollHeight <= el.clientHeight + 8) onLoadMoreHistory();
-  }, [
-    collapsed,
-    hasMoreHistory,
-    historyLoadingMore,
-    history.length,
-    onLoadMoreHistory,
-  ]);
 
   const pinned = useMemo(
     () => history.filter((h) => h.pinned),
@@ -472,7 +434,7 @@ export function Sidebar({
     >
       <div className="liber-sidebar-top">
         <div className="liber-sidebar-brand">
-          <IconLiberMark size={collapsed ? 26 : 30} />
+          <IconLiberMark size={collapsed ? 26 : 28} />
           <div
             className="liber-sidebar-brand-text liber-side-label"
             aria-hidden={collapsed}
@@ -480,6 +442,32 @@ export function Sidebar({
             <span className="liber-sidebar-word">Inspectra</span>
           </div>
         </div>
+        <button
+          type="button"
+          className={
+            releaseUnseen
+              ? "liber-sidebar-release is-unseen"
+              : "liber-sidebar-release"
+          }
+          onClick={() => {
+            markReleaseSeen(getBrowserStorage("local"), RELEASE_VERSION);
+            setReleaseUnseen(false);
+            setReleaseOpen(true);
+          }}
+          title="Что нового"
+          aria-label={
+            releaseUnseen
+              ? `Версия ${RELEASE_VERSION}, есть что нового`
+              : `Версия ${RELEASE_VERSION}, что нового`
+          }
+        >
+          <span className="liber-sidebar-release-ver">
+            {RELEASE_VERSION}
+            {releaseUnseen ? (
+              <span className="liber-sidebar-release-dot" aria-hidden />
+            ) : null}
+          </span>
+        </button>
         <button
           type="button"
           className="liber-sidebar-collapse"
@@ -505,22 +493,13 @@ export function Sidebar({
 
       {!collapsed ? (
         <div
-          ref={historyScrollRef}
           className="liber-sidebar-history"
           role="navigation"
           aria-label="Чаты"
-          onScroll={() => {
-            if (!onLoadMoreHistory || !hasMoreHistory || historyLoadingMore) return;
-            const el = historyScrollRef.current;
-            if (!el) return;
-            if (el.scrollHeight - el.scrollTop - el.clientHeight < 96) {
-              onLoadMoreHistory();
-            }
-          }}
         >
           {history.length === 0 && folders.length === 0 ? (
             <p className="liber-sidebar-history-empty">
-              Пока пусто — соберите первый отчёт.
+              Пока пусто — начните первый диалог.
             </p>
           ) : (
             <div className="liber-hist-stack">
@@ -534,13 +513,10 @@ export function Sidebar({
                         item={h}
                         folders={folders}
                         busy={busy}
-                        generating={Boolean(
-                          generatingRunId && h.runId === generatingRunId,
-                        )}
                         onOpen={() => onOpenHistory(h)}
-                        onTogglePin={() => onTogglePin(h.runId)}
-                        onMoveToFolder={(fid) => onMoveToFolder(h.runId, fid)}
-                        onDelete={() => onDeleteChat(h.runId)}
+                        onTogglePin={() => onTogglePin(h.id)}
+                        onMoveToFolder={(fid) => onMoveToFolder(h.id, fid)}
+                        onDelete={() => onDeleteChat(h.id)}
                       />
                     ))}
                   </ul>
@@ -614,7 +590,6 @@ export function Sidebar({
                         <FolderBlock
                           key={f.id}
                           title={f.name}
-                          folderId={f.id}
                           items={folderItems}
                           folders={folders}
                           onOpenHistory={onOpenHistory}
@@ -624,7 +599,6 @@ export function Sidebar({
                           onRename={(name) => onRenameFolder(f.id, name)}
                           onDelete={() => onDeleteFolder(f.id)}
                           busy={busy}
-                          generatingRunId={generatingRunId}
                         />
                       );
                     })}
@@ -642,23 +616,14 @@ export function Sidebar({
                         item={h}
                         folders={folders}
                         busy={busy}
-                        generating={Boolean(
-                          generatingRunId && h.runId === generatingRunId,
-                        )}
                         onOpen={() => onOpenHistory(h)}
-                        onTogglePin={() => onTogglePin(h.runId)}
-                        onMoveToFolder={(fid) => onMoveToFolder(h.runId, fid)}
-                        onDelete={() => onDeleteChat(h.runId)}
+                        onTogglePin={() => onTogglePin(h.id)}
+                        onMoveToFolder={(fid) => onMoveToFolder(h.id, fid)}
+                        onDelete={() => onDeleteChat(h.id)}
                       />
                     ))}
                   </ul>
                 </div>
-              ) : null}
-
-              {hasMoreHistory || historyLoadingMore ? (
-                <p className="liber-sidebar-history-more" aria-live="polite">
-                  {historyLoadingMore ? "Загружаю…" : "Прокрутите ниже — ещё чаты"}
-                </p>
               ) : null}
             </div>
           )}
@@ -666,46 +631,40 @@ export function Sidebar({
       ) : null}
 
       <div className="liber-sidebar-foot">
-        <button
-          type="button"
-          className="liber-sidebar-item liber-sidebar-settings"
-          onClick={onSettings}
-          title="Настройки"
-          aria-label="Настройки"
-        >
-          <IconSettings size={17} />
-          <span className="liber-side-label">Настройки</span>
-        </button>
-        <button
-          type="button"
-          className={
-            releaseUnseen
-              ? "liber-sidebar-release is-unseen"
-              : "liber-sidebar-release"
-          }
-          onClick={() => {
-            markReleaseSeen(getBrowserStorage("local"), RELEASE_VERSION);
-            setReleaseUnseen(false);
-            setReleaseOpen(true);
-          }}
-          title="Что нового"
-          aria-label={
-            releaseUnseen
-              ? `Inspectra ${RELEASE_VERSION}, есть что нового`
-              : `Inspectra ${RELEASE_VERSION}, что нового`
-          }
-        >
-          <span className="liber-side-label">Inspectra</span>
-          <span className="liber-sidebar-release-ver">
-            {releaseUnseen ? (
-              <span className="liber-sidebar-release-dot" aria-hidden />
+        <div className="liber-sidebar-user-bar">
+          {currentUser ? (
+            <span
+              className="liber-sidebar-user-name liber-side-label"
+              title={currentUser.name}
+            >
+              {currentUser.name}
+            </span>
+          ) : null}
+          <div className="liber-sidebar-foot-actions">
+            <button
+              type="button"
+              className="liber-sidebar-icon-btn"
+              onClick={onSettings}
+              data-tooltip="Настройки"
+              title={collapsed ? "Настройки" : undefined}
+              aria-label="Настройки"
+            >
+              <IconSettings size={16} />
+            </button>
+            {currentUser && onSignOut ? (
+              <button
+                type="button"
+                className="liber-sidebar-icon-btn liber-sidebar-logout"
+                onClick={onSignOut}
+                data-tooltip="Выйти"
+                title={collapsed ? "Выйти" : undefined}
+                aria-label="Выйти"
+              >
+                <IconLogOut size={16} />
+              </button>
             ) : null}
-            {releaseUnseen ? (
-              <span className="liber-sidebar-release-new">новое</span>
-            ) : null}
-            {RELEASE_VERSION}
-          </span>
-        </button>
+          </div>
+        </div>
         <span className="liber-sidebar-foot-dot" aria-hidden />
       </div>
       <ReleaseSheet open={releaseOpen} onClose={() => setReleaseOpen(false)} />

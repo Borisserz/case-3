@@ -1,10 +1,19 @@
 # Inspectra — Frontend
 
-Веб-интерфейс (React 19 + TypeScript + Vite) на чистом `main` для разработки чата, вьюверов отчётов/схем/презентаций и подключения нового бэкенда.
+Минимальный веб-интерфейс (React 19 + TypeScript + Vite) с экраном входа и чистым чатом для подключения бэкенда на **FastAPI + LangChain / LangGraph**.
 
-Предыдущая монолитная версия (Python/FastAPI + Stimulsoft + PostgreSQL + Docker) сохранена в ветке `old-version`.
+- Бэкенд-сервис авторизации (`backend/`) сейчас разрабатывается в ветке `boris`.
+- Предыдущая монолитная версия (отчёты, презентации, диаграммы, Stimulsoft) сохранена в ветке `old-version`.
 
-## Быстрый старт (без бэкенда)
+## Быстрый старт
+
+Из корня репозитория можно скопировать шаблон переменных окружения:
+
+```bash
+cp .env.example .env
+```
+
+Затем запустить фронтенд:
 
 ```bash
 cd frontend
@@ -12,16 +21,11 @@ npm install
 npm run dev
 ```
 
-Откроется `http://localhost:5173` в локальном режиме (`VITE_MOCK_CHAT=1` из `frontend/.env.development`):
-- чат отвечает локальной потоковой заглушкой (`src/api/mockChat.ts`);
-- история и папки сохраняются локально в браузере;
-- кнопки несуществующих сервисов (`BI система`, `База данных`) скрыты флагами `VITE_ENABLE_BI=0` и `VITE_ENABLE_DB=0`.
+По умолчанию (`VITE_ENABLE_AUTH=1`) интерфейс открывает экран входа/регистрации и проксирует `/api/*` на `API_URL` (`http://127.0.0.1:8000`). Для предпросмотра самого чата без бэкенда авторизации можно временно задать `VITE_ENABLE_AUTH=0`.
 
-## Подключение нового бэкенда
+## Контракт чата (`POST /api/chat`)
 
-```bash
-cd frontend
-CASE3_API_URL=http://127.0.0.1:8000 npm run dev:api
-```
+- **Запрос:** `{ "message": string, "history": [{ "role": "user" | "assistant", "content": string }], "chat_id": string }`
+- **Ответ:** `{ "reply": string }` (также принимаются `content` или `message`).
 
-Подробное описание флагов, feature-sliced архитектуры `src/`, тестов (`npm test`) и модулей — в [`frontend/README.md`](frontend/README.md).
+Подробная структура `frontend/src/` — в [`frontend/README.md`](frontend/README.md).

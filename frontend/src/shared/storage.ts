@@ -7,17 +7,12 @@ export type StorageLike = {
 };
 
 export const STORAGE_KEYS = {
-  chartPalette: "liber.chartPalette.v1",
-  slidesTarget: "liber.slidesTarget.v1",
-  deckStyle: "liber.deckStyle.v1",
-  workspaceId: "liber_workspace_id",
-  openChat: "liber-open-chat",
-  chatFresh: "liber-chat-fresh",
-  reportHistory: "liber-report-history",
-  historyFolders: "liber-history-folders",
-  lastReport: "liber-last-report",
-  railWidth: "liber-rail-width",
-  releaseSeen: "liber.releaseSeen",
+  openChat: "inspectra.openChat",
+  chatFresh: "inspectra.chatFresh",
+  chatHistory: "inspectra.chatHistory",
+  chatFolders: "inspectra.chatFolders",
+  chatMessagesPrefix: "inspectra.chatMsgs.",
+  releaseSeen: "inspectra.releaseSeen",
 } as const;
 
 export function getBrowserStorage(

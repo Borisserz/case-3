@@ -40,7 +40,7 @@ export function normalizeConfirmOptions(
 
   return {
     title: raw.title,
-    eyebrow: raw.eyebrow?.trim() || "liber · подтверждение",
+    eyebrow: raw.eyebrow?.trim() || "inspectra · подтверждение",
     message: raw.message,
     confirmLabel:
       raw.confirmLabel?.trim() || (isDanger ? "Удалить" : "Подтвердить"),

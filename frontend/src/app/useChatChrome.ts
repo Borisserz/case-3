@@ -1,14 +1,12 @@
-/** Document title, stick-to-bottom chat scroll, composer autosize, last-report flag. */
+/** Document title, stick-to-bottom chat scroll, and composer autosize. */
 
 import {
   useCallback,
   useEffect,
   useRef,
   useState,
-  type Dispatch,
   type MutableRefObject,
   type RefObject,
-  type SetStateAction,
 } from "react";
 import {
   computeScrollGap,
@@ -17,17 +15,16 @@ import {
   scrollTopAfterMessageGrowth,
   stepSmoothScroll,
 } from "../domain/chatScroll";
-import type { Msg, RunResult } from "../domain/liberTypes";
+import type { ChatMsg } from "../domain/chatTypes";
 
 type Deps = {
   chatTitle: string | null;
-  msgs: Msg[];
+  msgs: ChatMsg[];
   chat: string;
   messagesRef: RefObject<HTMLDivElement | null>;
   bottomRef: RefObject<HTMLDivElement | null>;
   chatRef: RefObject<HTMLTextAreaElement | null>;
   stickBottom: MutableRefObject<boolean>;
-  setHasStoredReport: Dispatch<SetStateAction<boolean>>;
 };
 
 function lastMessageTableHeader(el: HTMLElement): HTMLElement | null {
@@ -45,14 +42,11 @@ export function useChatChrome({
   bottomRef,
   chatRef,
   stickBottom,
-  setHasStoredReport,
 }: Deps) {
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const rafRef = useRef<number | null>(null);
   const lastScrollTopRef = useRef(0);
   const programmaticScrollRef = useRef(false);
-  // Scroll events from a pin land after the flag is cleared. Ignore that
-  // window so overflow-anchor cannot unstick the thread mid-jump.
   const ignoreScrollUntilRef = useRef(0);
   const prevMsgCountRef = useRef(msgs.length);
   const touchStartYRef = useRef<number | null>(null);
@@ -108,8 +102,6 @@ export function useChatChrome({
         headerTopInView: headerTop,
       }),
     );
-    // The grid is taller than the thread. Following its bottom would
-    // slide the header up on every row of a photo extract.
     if (header && computeScrollGap(el) > 64) {
       stickBottom.current = false;
       syncScrollBottomFlag(el);
@@ -200,7 +192,6 @@ export function useChatChrome({
     const onTouchMove = (e: TouchEvent) => {
       const y = e.touches[0]?.clientY;
       if (y == null || touchStartYRef.current == null) return;
-      // Dragging finger downward scrolls content upward.
       if (y - touchStartYRef.current > 4) {
         disengage();
       }
@@ -246,9 +237,6 @@ export function useChatChrome({
     };
   }, [messagesRef, stickBottom, stopScrollLoop, syncScrollBottomFlag]);
 
-  // A one-shot table grows the thread by its full height in one layout.
-  // Easing scrollTop after paint slides text that is already on screen.
-  // Pin before paint, while the user is stuck to the bottom.
   useEffect(() => {
     const el = messagesRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -263,10 +251,7 @@ export function useChatChrome({
       pinToBottom();
     });
     mo.observe(el, { childList: true });
-    const onMediaLoad = () => pinToBottom();
-    el.addEventListener("load", onMediaLoad, true);
     return () => {
-      el.removeEventListener("load", onMediaLoad, true);
       mo.disconnect();
       ro.disconnect();
     };
@@ -274,7 +259,6 @@ export function useChatChrome({
 
   useEffect(() => {
     const el = messagesRef.current;
-    // Re-stick when user starts a new turn or opens a fresh thread.
     const prevCount = prevMsgCountRef.current;
     prevMsgCountRef.current = msgs.length;
     if (msgs.length === 0) {
@@ -291,20 +275,7 @@ export function useChatChrome({
       }
     }
 
-    if (/preview=(artifact|deck)/.test(window.location.search)) {
-      stickBottom.current = true;
-      startSmoothFollow(true);
-      const t1 = window.setTimeout(() => startSmoothFollow(true), 120);
-      const t2 = window.setTimeout(() => startSmoothFollow(true), 480);
-      return () => {
-        window.clearTimeout(t1);
-        window.clearTimeout(t2);
-      };
-    }
-
     if (stickBottom.current && el && lastMessageTableHeader(el)) {
-      // Same header park as the pre-paint pin. Following the table bottom
-      // after paint is the jump the user sees on the header row.
       pinToBottom();
     } else if (stickBottom.current) {
       startSmoothFollow(true);
@@ -329,23 +300,10 @@ export function useChatChrome({
     const el = chatRef.current;
     if (!el) return;
     el.style.height = "0px";
-    const next = Math.min(Math.max(el.scrollHeight, 44), 112);
-    el.style.height = `${next}px`;
+    const next = Math.min(el.scrollHeight, 136);
+    el.style.height = next > 0 ? `${next}px` : "auto";
+    el.closest(".composer")?.classList.toggle("is-multiline", next > 32);
   }, [chat, chatRef]);
-
-  useEffect(() => {
-    try {
-      const raw = sessionStorage.getItem("liber-last-report");
-      if (!raw) {
-        setHasStoredReport(false);
-        return;
-      }
-      const result = JSON.parse(raw) as RunResult;
-      setHasStoredReport(Boolean(result?.preview?.blocks?.length));
-    } catch {
-      setHasStoredReport(false);
-    }
-  }, [msgs, setHasStoredReport]);
 
   return { showScrollBottom, scrollToBottom };
 }
