@@ -118,7 +118,10 @@ export function useReportHistory({
       return;
     }
     const page = await fetchHistoryPage(0, HISTORY_PAGE_SIZE);
-    if (!page) return;
+    if (!page) {
+      if (mode === "reset") setHistoryHasMore(false);
+      return;
+    }
     if (page.items.length > 0 || mode === "reset") {
       setHistory((prev) =>
         mode === "reset"
@@ -150,7 +153,10 @@ export function useReportHistory({
         historyNextOffset.current,
         HISTORY_PAGE_SIZE,
       );
-      if (!page) return;
+      if (!page) {
+        setHistoryHasMore(false);
+        return;
+      }
       if (page.items.length) {
         setHistory((prev) => mergeServerHistory(prev, page.items));
         historyNextOffset.current += page.items.length;
