@@ -4,15 +4,14 @@ from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-BACKEND_DIR = Path(__file__).resolve().parents[2]
-REPO_ROOT = BACKEND_DIR.parent
+REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 class Settings(BaseSettings):
-    """Application settings loaded from environment variables and .env files."""
+    """Application settings loaded from environment variables and root .env."""
 
     model_config = SettingsConfigDict(
-        env_file=(REPO_ROOT / ".env", BACKEND_DIR / ".env"),
+        env_file=REPO_ROOT / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
     )

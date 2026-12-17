@@ -6,8 +6,8 @@ React 19 + TypeScript + Vite SPA.
 
 | Команда | Назначение |
 |---|---|
-| `npm run dev` | Запуск в standalone-режиме (`VITE_MOCK_CHAT=1`, бэкенд не нужен) |
-| `npm run dev:api` | Запуск с проксированием `/api` на реальный бэкенд (`VITE_MOCK_CHAT=0`) |
+| `npm run dev` | Запуск Vite dev-сервера (читает настройки из корневого `../.env`) |
+| `npm run dev:api` | Принудительный запуск с `VITE_MOCK_CHAT=0` (POSIX) |
 | `npm run build` | Проверка типов `tsc -b` + production-сборка `vite build` |
 | `npm test` | Полный прогон `test:unit` + `test:ui` |
 | `npm run test:unit` | Unit-тесты доменной логики (`src/**/*.test.ts(x)` без `*.ui.test.tsx`) через `tsx --test` |
@@ -16,11 +16,12 @@ React 19 + TypeScript + Vite SPA.
 
 ## Переменные окружения (`src/config/features.ts`)
 
-Скопируйте `.env.example` в `.env.local` при необходимости переопределить локально:
+Все переменные (и для бэкенда, и для фронтенда) задаются в **едином корневом `.env`** (скопируй `../.env.example` в `../.env`):
 
-| Переменная | По умолчанию (`dev`) | Описание |
+| Переменная | По умолчанию (`.env.example`) | Описание |
 |---|---|---|
-| `VITE_MOCK_CHAT` | `1` (в `.env.development`) | `1` — локальная заглушка чата и истории; `0` — реальный API |
+| `VITE_MOCK_CHAT` | `0` | `1` — локальная заглушка чата без бэкенда; `0` — реальный API |
+| `VITE_ENABLE_AUTH` | `1` (иначе `!VITE_MOCK_CHAT`) | `1` — включает экран входа `AuthGate`; `0` — отключает |
 | `VITE_API_BASE_URL` | `""` | Внешний origin API (пусто = relative `/api/...` через Vite proxy) |
 | `VITE_ENABLE_BI` | `0` | `1` — включает кнопку `BI система` и роутинг дашбордов |
 | `VITE_ENABLE_DB` | `0` | `1` — включает переключатель `База данных` |

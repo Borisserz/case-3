@@ -1,79 +1,59 @@
 # Inspectra — Frontend + Backend Auth Base
 
-Веб-интерфейс (React 19 + TypeScript + Vite) и новый бэкенд-каркас на **FastAPI + PostgreSQL + SQLAlchemy 2.0 (async) + Alembic** с гибридной JWT-авторизацией (`HttpOnly` cookie + `Bearer`) и хешированием паролей через **Argon2** (`pwdlib`).
+Веб-интерфейс (React 19 + TypeScript + Vite) и бэкенд-каркас на **FastAPI + PostgreSQL + SQLAlchemy 2.0 (async) + Alembic** с гибридной JWT-авторизацией (`HttpOnly` cookie + `Bearer`) и хешированием паролей через **Argon2** (`pwdlib`).
 
 Предыдущая монолитная версия сохранена в ветке `old-version` (и `unify-stack`).
 
-## 1. Быстрый старт (только фронтенд, без Docker и Python)
+## 1. Единый `.env` и запуск (PostgreSQL в Docker + FastAPI + Frontend)
 
-```bash
-cd frontend
-npm install
-npm run dev
-```
+Во всём проекте используется **один корневой `.env`** (шаблон [`.env.example`](.env.example)): из него читают Docker Compose, FastAPI и Vite (браузеру попадают только переменные `VITE_*`, секреты БД и JWT остаются на сервере).
 
-Откроется `http://localhost:5173` в standalone-режиме (`VITE_MOCK_CHAT=1` из `frontend/.env.development`):
-- авторизация отключена (`VITE_ENABLE_AUTH` по умолчанию равен `!VITE_MOCK_CHAT`), чат работает на локальной заглушке (`src/api/mockChat.ts`);
-- история и папки сохраняются локально в браузере;
-- кнопки сервисов (`BI система`, `База данных`) скрыты флагами `VITE_ENABLE_BI=0` и `VITE_ENABLE_DB=0`.
-
-## 2. Полный локальный запуск (PostgreSQL в Docker + FastAPI + Frontend)
-
-### Шаг A. Настройка `.env` и запуск PostgreSQL
+### Шаг A. Создать `.env` и поднять PostgreSQL
 
 Из корня репозитория:
 
-```bash
-# Linux / macOS:
-cp .env.example .env
+```powershell
 # Windows PowerShell:
-# copy .env.example .env
+copy .env.example .env
+# macOS / Linux:
+# cp .env.example .env
 ```
 
-Задай надёжный `JWT_SECRET` в `.env` (например: `python -c "import secrets; print(secrets.token_hex(32))"`), затем подними БД:
+Сгенерируй надёжный `JWT_SECRET` и вставь в корневой `.env`:
+```powershell
+uv run python -c "import secrets; print(secrets.token_hex(32))"
+```
 
-```bash
+Подними базу:
+```powershell
 docker compose up -d
 ```
 
-### Шаг B. Запуск FastAPI бэкенда (`backend/`)
+### Шаг B. Запустить FastAPI бэкенд (`backend/`)
 
-```bash
+```powershell
 cd backend
 uv sync
 uv run alembic upgrade head
-uv run uvicorn app.main:app --reload
+uv run uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 - Swagger UI: `http://127.0.0.1:8000/docs`
 - Healthcheck: `http://127.0.0.1:8000/api/health`
 
-### Шаг C. Запуск фронтенда с подключением к API
+### Шаг C. Запустить фронтенд (`frontend/`)
 
-**macOS / Linux:**
-```bash
-cd frontend
-npm install
-CASE3_API_URL=http://127.0.0.1:8000 npm run dev:api
-```
-
-**Windows (PowerShell):**
-Создай `frontend/.env.local` (скопировав `frontend/.env.example`) с параметрами:
-```dotenv
-VITE_MOCK_CHAT=0
-VITE_ENABLE_AUTH=1
-API_URL=http://127.0.0.1:8000
-```
-И запусти:
 ```powershell
 cd frontend
 npm install
 npm run dev
 ```
 
-Откроется `http://localhost:5173` с экраном входа/регистрации. Первый зарегистрированный пользователь получает роль `admin`, последующие — `user`.
+Откроется `http://localhost:5173` с экраном входа/регистрации (`VITE_MOCK_CHAT=0`, `VITE_ENABLE_AUTH=1` подтягиваются из корневого `.env`). Первый зарегистрированный пользователь получает роль `admin`, последующие — `user`.
 
-## 3. Эндпоинты бэкенда (текущий этап)
+> **Если нужно запустить только фронт без бэкенда:** поставь в корневом `.env` значение `VITE_MOCK_CHAT=1` (или запусти `VITE_MOCK_CHAT=1 npx vite` на Linux/macOS) — авторизация выключится, чат будет работать на локальной заглушке.
+
+## 2. Эндпоинты бэкенда (текущий этап)
 
 | Метод и путь | Назначение |
 |---|---|

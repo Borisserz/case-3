@@ -1,13 +1,12 @@
 import { copyFileSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 
 const dayjsEsm = fileURLToPath(new URL("./node_modules/dayjs/esm/", import.meta.url));
 const root = fileURLToPath(new URL(".", import.meta.url));
-const apiTarget =
-  process.env.API_URL || process.env.CASE3_API_URL || "http://127.0.0.1:8000";
+const envDir = resolve(root, "..");
 let warnedProxyDown = false;
 
 /**
@@ -32,8 +31,18 @@ function vendorAssetsCopy(): Plugin {
   };
 }
 
-export default defineConfig({
-  plugins: [react(), vendorAssetsCopy()],
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, envDir, "");
+  const apiTarget =
+    env.API_URL ||
+    env.CASE3_API_URL ||
+    process.env.API_URL ||
+    process.env.CASE3_API_URL ||
+    "http://127.0.0.1:8000";
+
+  return {
+    envDir,
+    plugins: [react(), vendorAssetsCopy()],
   build: {
     rollupOptions: {
       input: {
@@ -166,4 +175,5 @@ export default defineConfig({
       },
     },
   },
+  };
 });
