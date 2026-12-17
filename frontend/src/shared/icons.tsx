@@ -294,6 +294,35 @@ export function IconDatabase(p: IconProps) {
   );
 }
 
+export function IconLogOut(p: IconProps) {
+  return (
+    <svg {...base(p)}>
+      <path {...stroke} d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+      <path {...stroke} d="M16 17l5-5-5-5" />
+      <path {...stroke} d="M21 12H9" />
+    </svg>
+  );
+}
+
+export function IconEye(p: IconProps) {
+  return (
+    <svg {...base(p)}>
+      <path {...stroke} d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z" />
+      <circle {...stroke} cx="12" cy="12" r="2.75" />
+    </svg>
+  );
+}
+
+export function IconEyeOff(p: IconProps) {
+  return (
+    <svg {...base(p)}>
+      <path {...stroke} d="M3 3l18 18" />
+      <path {...stroke} d="M10.6 5.7A11.4 11.4 0 0 1 12 5.5c6.5 0 10 6.5 10 6.5a18.2 18.2 0 0 1-3.2 4.1" />
+      <path {...stroke} d="M6.6 6.6C4 8.3 2 12 2 12s3.5 6.5 10 6.5c1.7 0 3.2-.4 4.5-1" />
+    </svg>
+  );
+}
+
 export function IconLiberMark({ size = 28 }: { size?: number }) {
   return (
     <img

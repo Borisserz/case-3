@@ -1758,6 +1758,51 @@ button:disabled {
   margin-bottom: 0.15rem;
 }
 
+.liber-sidebar-user {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin-bottom: 0.25rem;
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 32%, transparent);
+}
+
+.liber-sidebar-user-meta {
+  display: flex;
+  flex-direction: column;
+  padding: 0.25rem 0.7rem 0.1rem;
+  min-width: 0;
+}
+
+.liber-sidebar-user-name {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.liber-sidebar-user-email {
+  font-size: 0.68rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.liber-sidebar.is-collapsed .liber-sidebar-user-meta {
+  display: none;
+}
+
+.liber-sidebar-logout {
+  color: var(--muted);
+}
+
+.liber-sidebar-logout:hover {
+  color: var(--danger);
+}
+
 .liber-sidebar-release {
   display: flex;
   align-items: baseline;

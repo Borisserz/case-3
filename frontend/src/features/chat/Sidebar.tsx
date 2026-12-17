@@ -13,6 +13,7 @@ import {
   IconChevron,
   IconFolder,
   IconLiberMark,
+  IconLogOut,
   IconPanelLeft,
   IconPin,
   IconPlus,
@@ -49,6 +50,8 @@ type Props = {
   hasMoreHistory?: boolean;
   historyLoadingMore?: boolean;
   onLoadMoreHistory?: () => void;
+  currentUser?: { name: string; email: string; role: string } | null;
+  onSignOut?: () => void;
 };
 
 function formatMeta(savedAt: number): string {
@@ -413,6 +416,8 @@ export function Sidebar({
   hasMoreHistory = false,
   historyLoadingMore = false,
   onLoadMoreHistory,
+  currentUser = null,
+  onSignOut,
 }: Props) {
   const [creating, setCreating] = useState(false);
   const [folderName, setFolderName] = useState("");
@@ -666,6 +671,24 @@ export function Sidebar({
       ) : null}
 
       <div className="liber-sidebar-foot">
+        {currentUser && onSignOut ? (
+          <div className="liber-sidebar-user">
+            <div className="liber-sidebar-user-meta liber-side-label">
+              <span className="liber-sidebar-user-name">{currentUser.name}</span>
+              <span className="liber-sidebar-user-email">{currentUser.email}</span>
+            </div>
+            <button
+              type="button"
+              className="liber-sidebar-item liber-sidebar-logout"
+              onClick={onSignOut}
+              title="Выйти"
+              aria-label="Выйти"
+            >
+              <IconLogOut size={16} />
+              <span className="liber-side-label">Выйти</span>
+            </button>
+          </div>
+        ) : null}
         <button
           type="button"
           className="liber-sidebar-item liber-sidebar-settings"

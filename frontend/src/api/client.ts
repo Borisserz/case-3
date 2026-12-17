@@ -32,7 +32,31 @@ export async function apiFetch(
   if (!headers.has("X-Workspace-Id")) {
     headers.set("X-Workspace-Id", getOrCreateWorkspaceId());
   }
-  return fetch(apiUrl(path), { ...init, headers });
+  return fetch(apiUrl(path), {
+    ...init,
+    credentials: init.credentials ?? "include",
+    headers,
+  });
+}
+
+function formatErrorDetail(raw: unknown, fallback: string): string {
+  if (typeof raw === "string" && raw.trim()) {
+    return raw;
+  }
+  if (Array.isArray(raw)) {
+    const messages = raw
+      .map((item) => {
+        if (typeof item === "string" && item.trim()) return item.trim();
+        if (item && typeof item === "object" && "msg" in item) {
+          const msg = (item as { msg?: unknown }).msg;
+          if (typeof msg === "string" && msg.trim()) return msg.trim();
+        }
+        return "";
+      })
+      .filter(Boolean);
+    if (messages.length > 0) return messages.join("; ");
+  }
+  return fallback;
 }
 
 export async function apiJson<T = unknown>(
@@ -42,11 +66,12 @@ export async function apiJson<T = unknown>(
   const res = await apiFetch(path, init);
   const payload = await res.json().catch(() => null);
   if (!res.ok) {
-    const detail =
+    const fallback = res.statusText || `HTTP ${res.status}`;
+    const rawDetail =
       payload && typeof payload === "object" && "detail" in payload
-        ? String((payload as { detail?: unknown }).detail || res.statusText)
-        : res.statusText || `HTTP ${res.status}`;
-    throw new ApiError(res.status, detail, payload);
+        ? (payload as { detail?: unknown }).detail
+        : null;
+    throw new ApiError(res.status, formatErrorDetail(rawDetail, fallback), payload);
   }
   return payload as T;
 }
@@ -63,7 +88,10 @@ export async function fetchAssetBlob(url: string): Promise<Blob> {
   if (url.startsWith("/api/")) {
     headers.set("X-Workspace-Id", getOrCreateWorkspaceId());
   }
-  const res = await fetch(target, { headers });
+  const res = await fetch(target, {
+    headers,
+    ...(url.startsWith("/api/") ? { credentials: "include" as const } : {}),
+  });
   if (!res.ok) throw new Error(`Asset download failed (${res.status})`);
   return res.blob();
 }

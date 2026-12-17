@@ -1,8 +1,29 @@
 /** Single catalog of all backend API endpoints used by the frontend. */
 
-import { apiFetch, apiUrl } from "./client";
+import type { AuthResponse, AuthUser } from "../features/auth/authTypes";
+import { apiFetch, apiJson, apiUrl } from "./client";
 
 const runBase = (runId: string) => `/api/runs/${encodeURIComponent(runId)}`;
+
+export const authApi = {
+  me: () => apiJson<AuthUser>("/api/auth/me"),
+  signin: (payload: { email: string; password: string }) =>
+    apiJson<AuthResponse>("/api/auth/signin", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  signup: (payload: { name: string; email: string; password: string }) =>
+    apiJson<AuthResponse>("/api/auth/signup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  signout: () =>
+    apiJson<{ ok: boolean }>("/api/auth/signout", {
+      method: "POST",
+    }),
+};
 
 export const systemApi = {
   health: () => apiFetch("/api/health"),

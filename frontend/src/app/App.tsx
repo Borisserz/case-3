@@ -57,6 +57,7 @@ import { useDashboardSession } from "./useDashboardSession";
 import { useSourceModal } from "./useSourceModal";
 import { useWindowDropWatchdog } from "./useWindowDropWatchdog";
 import { DeskOverlays } from "./DeskOverlays";
+import type { AuthUser } from "../features/auth/authTypes";
 import { starterPromptForStructure } from "../features/presentation/deckTemplates";
 import { Sidebar } from "../features/chat/Sidebar";
 
@@ -66,7 +67,15 @@ const ArtifactRailContainer = lazy(() =>
   })),
 );
 
-export default function App() {
+type AppProps = {
+  currentUser?: AuthUser | null;
+  onSignOut?: () => void;
+};
+
+export default function App({
+  currentUser = null,
+  onSignOut,
+}: AppProps = {}) {
   const [health, setHealth] = useState<Health | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [drag, setDrag] = useState(false);
@@ -637,6 +646,8 @@ export default function App() {
             });
           }}
           onSettings={() => setSettingsOpen(true)}
+          currentUser={currentUser}
+          onSignOut={onSignOut}
           busy={busy}
           generatingRunId={generatingHeadId}
           hasMoreHistory={historyHasMore}

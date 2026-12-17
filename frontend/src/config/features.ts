@@ -18,10 +18,12 @@ function flagOn(raw: string | undefined, defaultValue = false): boolean {
 }
 
 const env = readEnv();
+const mockChat = flagOn(env.VITE_MOCK_CHAT, false);
 
 export const FEATURES = {
   apiBaseUrl: (env.VITE_API_BASE_URL || "").trim().replace(/\/+$/, ""),
-  mockChat: flagOn(env.VITE_MOCK_CHAT, false),
+  mockChat,
+  enableAuth: flagOn(env.VITE_ENABLE_AUTH, !mockChat),
   enableBi: flagOn(env.VITE_ENABLE_BI, false),
   enableDb: flagOn(env.VITE_ENABLE_DB, false),
   enablePresentations: env.VITE_ENABLE_PRESENTATIONS !== "0",
