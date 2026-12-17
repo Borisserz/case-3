@@ -477,7 +477,7 @@ export function Sidebar({
     >
       <div className="liber-sidebar-top">
         <div className="liber-sidebar-brand">
-          <IconLiberMark size={collapsed ? 26 : 30} />
+          <IconLiberMark size={collapsed ? 26 : 28} />
           <div
             className="liber-sidebar-brand-text liber-side-label"
             aria-hidden={collapsed}
@@ -485,6 +485,35 @@ export function Sidebar({
             <span className="liber-sidebar-word">Inspectra</span>
           </div>
         </div>
+        <button
+          type="button"
+          className={
+            releaseUnseen
+              ? "liber-sidebar-release is-unseen"
+              : "liber-sidebar-release"
+          }
+          onClick={() => {
+            markReleaseSeen(getBrowserStorage("local"), RELEASE_VERSION);
+            setReleaseUnseen(false);
+            setReleaseOpen(true);
+          }}
+          title="Что нового"
+          aria-label={
+            releaseUnseen
+              ? `Версия ${RELEASE_VERSION}, есть что нового`
+              : `Версия ${RELEASE_VERSION}, что нового`
+          }
+        >
+          <span className="liber-sidebar-release-ver">
+            {RELEASE_VERSION}
+            {releaseUnseen ? (
+              <span className="liber-sidebar-release-dot" aria-hidden />
+            ) : null}
+            {releaseUnseen ? (
+              <span className="liber-sidebar-release-new">новое</span>
+            ) : null}
+          </span>
+        </button>
         <button
           type="button"
           className="liber-sidebar-collapse"
@@ -671,64 +700,40 @@ export function Sidebar({
       ) : null}
 
       <div className="liber-sidebar-foot">
-        {currentUser && onSignOut ? (
-          <div className="liber-sidebar-user">
-            <div className="liber-sidebar-user-meta liber-side-label">
-              <span className="liber-sidebar-user-name">{currentUser.name}</span>
-              <span className="liber-sidebar-user-email">{currentUser.email}</span>
-            </div>
+        <div className="liber-sidebar-user-bar">
+          {currentUser ? (
+            <span
+              className="liber-sidebar-user-name liber-side-label"
+              title={currentUser.name}
+            >
+              {currentUser.name}
+            </span>
+          ) : null}
+          <div className="liber-sidebar-foot-actions">
             <button
               type="button"
-              className="liber-sidebar-item liber-sidebar-logout"
-              onClick={onSignOut}
-              title="Выйти"
-              aria-label="Выйти"
+              className="liber-sidebar-icon-btn"
+              onClick={onSettings}
+              data-tooltip="Настройки"
+              title={collapsed ? "Настройки" : undefined}
+              aria-label="Настройки"
             >
-              <IconLogOut size={16} />
-              <span className="liber-side-label">Выйти</span>
+              <IconSettings size={16} />
             </button>
+            {currentUser && onSignOut ? (
+              <button
+                type="button"
+                className="liber-sidebar-icon-btn liber-sidebar-logout"
+                onClick={onSignOut}
+                data-tooltip="Выйти"
+                title={collapsed ? "Выйти" : undefined}
+                aria-label="Выйти"
+              >
+                <IconLogOut size={16} />
+              </button>
+            ) : null}
           </div>
-        ) : null}
-        <button
-          type="button"
-          className="liber-sidebar-item liber-sidebar-settings"
-          onClick={onSettings}
-          title="Настройки"
-          aria-label="Настройки"
-        >
-          <IconSettings size={17} />
-          <span className="liber-side-label">Настройки</span>
-        </button>
-        <button
-          type="button"
-          className={
-            releaseUnseen
-              ? "liber-sidebar-release is-unseen"
-              : "liber-sidebar-release"
-          }
-          onClick={() => {
-            markReleaseSeen(getBrowserStorage("local"), RELEASE_VERSION);
-            setReleaseUnseen(false);
-            setReleaseOpen(true);
-          }}
-          title="Что нового"
-          aria-label={
-            releaseUnseen
-              ? `Inspectra ${RELEASE_VERSION}, есть что нового`
-              : `Inspectra ${RELEASE_VERSION}, что нового`
-          }
-        >
-          <span className="liber-side-label">Inspectra</span>
-          <span className="liber-sidebar-release-ver">
-            {releaseUnseen ? (
-              <span className="liber-sidebar-release-dot" aria-hidden />
-            ) : null}
-            {releaseUnseen ? (
-              <span className="liber-sidebar-release-new">новое</span>
-            ) : null}
-            {RELEASE_VERSION}
-          </span>
-        </button>
+        </div>
         <span className="liber-sidebar-foot-dot" aria-hidden />
       </div>
       <ReleaseSheet open={releaseOpen} onClose={() => setReleaseOpen(false)} />
