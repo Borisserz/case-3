@@ -28,10 +28,6 @@
   --danger: #c4453c;
   --warn: #8a6a1f;
   --ok: #307060;
-  --chart-1: #307060;
-  --chart-2: #3d6b5c;
-  --chart-3: #8aa497;
-  --chart-4: #d5ebe1;
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
@@ -49,7 +45,6 @@
     0 2px 4px color-mix(in srgb, var(--primary) 6%, transparent),
     0 16px 40px color-mix(in srgb, var(--primary) 10%, transparent);
   --shadow-float: var(--shadow-lift);
-  /* White field on the mint page — green tint, same as the login inputs. */
   --shadow-sheet:
     0 1px 0 color-mix(in srgb, var(--primary) 6%, transparent),
     0 3px 10px color-mix(in srgb, var(--primary) 5%, transparent),
@@ -73,10 +68,8 @@
   --focus-ring: 0 0 0 2px var(--sheet), 0 0 0 4px color-mix(in srgb, var(--accent) 45%, transparent);
   --sidebar-w: 232px;
   --sidebar-w-collapsed: 64px;
-  /* Live thread fills the desk. The empty home stays on --deck-stage-max. */
   --chat-column: 100%;
   --composer-max: var(--chat-column);
-  /* Gallery stage — narrower than full desk so margin-auto visibly centers */
   --deck-stage-max: min(68rem, 100%);
 }
 
@@ -144,10 +137,6 @@ body {
     radial-gradient(ellipse 80% 50% at 8% -8%, rgba(48, 112, 96, 0.07), transparent 58%),
     radial-gradient(ellipse 42% 32% at 96% 100%, rgba(48, 112, 96, 0.05), transparent 52%),
     var(--bg-app);
-}
-
-body::before {
-  content: none;
 }
 
 #root {
